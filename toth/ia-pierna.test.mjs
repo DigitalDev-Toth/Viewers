@@ -105,6 +105,8 @@ test('la URL del servicio lleva el tamaño del DICOM y del píxel, y conserva la
 
   assert.equal(url.pathname, '/ia/pierna');
   assert.equal(url.searchParams.get('client'), 'supermicro');
+  assert.equal(url.searchParams.get('centro'), 'csf');
+  assert.equal(url.searchParams.get('objectUID'), OBJETO);
   assert.equal(url.searchParams.get('filas'), '10500');
   assert.equal(url.searchParams.get('mm'), '0.139');
 });

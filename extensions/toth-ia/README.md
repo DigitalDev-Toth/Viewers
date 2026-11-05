@@ -22,8 +22,11 @@ servidor del visor ──POST JPEG──▶ ia-caderas (Supermicro, iaTunning/sc
   estudio, una sesión sólo su centro.
 - El servicio recibe el JPEG que entrega dicom-index, igual que las RX con que
   se entrenó el modelo, e invierte las MONOCHROME1 que el WADO de un nodo
-  antiguo entrega en negativo. No recibe UIDs ni datos del paciente, y no
-  guarda nada.
+  antiguo entrega en negativo. No guarda la imagen ni datos del paciente: con
+  la RX recibe el centro y los UIDs de la imagen (`urlServicio`) y anota cada
+  medición, aceptada o rechazada, para volver a pedirla al entrenar
+  (`iaTunning/scripts/registro_mediciones.py`). Ese registro se queda en el
+  Supermicro, como las correcciones.
 - Si no es una pelvis AP, no dibuja: el servicio rechaza (422) cuando los mapas
   del modelo no se concentran en un punto o la geometría no calza. En 200 RX
   públicas rechazó 1; en recortes que imitan una placa equivocada (sólo

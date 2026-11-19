@@ -4,7 +4,8 @@
 una RX de pelvis pediátrica, como dos ángulos Cobb editables que el radiólogo
 revisa y corrige. Si mueve un punto, el ángulo se recalcula solo. En una
 telerradiografía de EEII (una placa al menos 1,8 veces más alta que ancha) el
-mismo botón mide la pierna: ver «Pierna completa» más abajo.
+mismo botón mide la pierna o, si la placa es una columna completa de frente,
+el ángulo de Cobb: ver «Pierna completa» y «Columna completa» más abajo.
 
 ## Cómo funciona
 
@@ -107,8 +108,9 @@ servidor del visor ──POST JPEG──▶ ia-pierna (Supermicro, iaTunning/scr
                        con las dos piernas, 2 desniveles (un punto por pierna)
 ```
 
-- `medirIA` elige: si la imagen es alta (`esTelerradiografia`), `medirPierna`;
-  si no, `medirIndiceAcetabular`. Los dos comandos siguen existiendo sueltos.
+- `medirIA` elige: si la imagen es alta (`esTelerradiografia`), `medirAlta`
+  (columna o pierna: ver «Columna completa»); si no, `medirIndiceAcetabular`.
+  Los comandos siguen existiendo sueltos.
 - Por pierna deja cuatro herramientas **Ángulo** y dos **Longitud**,
   rotuladas con la pierna del paciente (`PatientOrientation`, como las
   caderas):
@@ -158,6 +160,63 @@ servidor del visor ──POST JPEG──▶ ia-pierna (Supermicro, iaTunning/scr
   en `/mnt/data/ia/datasets/pierna-correcciones` del Supermicro. Los largos y
   desniveles mandan 2 puntos; un desnivel va con pierna y mitad `ambas`.
 
+## Columna completa
+
+```
+navegador ──/api/ia/columna?<query de la pierna>──▶ servidor del visor (toth/ia-columna.mjs)
+navegador ──/api/ia/pierna?…  (a la vez)
+servidor del visor ──/wado (JPEG, como el de la pierna)──▶ relay ──▶ dicom-index
+servidor del visor ──POST JPEG──▶ ia-columna (iaTunning/scripts/servicio_columna.py; en producción, en el Mac)
+                   ◀── las vértebras que ve (4 esquinas cada una), cuál toma como L5 y, por curva,
+                       las dos líneas de Cobb; o 422 si no ve doce o más vértebras en fila
+```
+
+- **Columna o pierna** no se puede saber sin mirar la imagen: tienen la misma
+  forma y en csf muchas piernas vienen rotuladas con el protocolo de columna.
+  `medirAlta` (medirColumna.ts) pide las dos mediciones a la vez y manda la
+  columna: si el modelo de vértebras responde, se dibuja la columna; si no, la
+  pierna que ya venía en camino, como siempre. Si ninguna de las dos, el aviso
+  dice los dos motivos.
+- Por curva, una herramienta **Cobb**: la línea de arriba va sobre el platillo
+  superior de la vértebra límite superior y la de abajo sobre el inferior de
+  la límite inferior. La principal siempre; las compensatorias de arriba y de
+  abajo sólo desde 10°. Las dos líneas llegan a los mismos bordes verticales,
+  así Cobb junta siempre los extremos del mismo lado y escribe el ángulo
+  agudo (`columna.test.ts` lo comprueba contra el `_calculateCachedStats`
+  real).
+- El texto de cada Cobb lo arma `textoCobb` en cada dibujo, así que sigue a
+  las líneas si el radiólogo las mueve: «Cobb 24°», entre qué vértebras va
+  («T7–L4», las más cercanas al medio de cada línea) y la convexidad. El lado
+  es el del paciente si el archivo trae `PatientOrientation`; si no, «a la
+  derecha de la imagen». Ojo: Cornerstone 5 ya no deja el archivo en la caché
+  que lee `orientacion()` (lo guarda «naturalizado» en los metadatos);
+  `orientacionDelArchivo` busca en los dos lados. Caderas y pierna siguen con
+  `orientacion()`, que hoy cae siempre en la orientación habitual.
+- **Las vértebras** se dibujan tenues con su nombre (`vertebras.ts`): no son
+  mediciones (llenarían el panel), sino una herramienta sólo de
+  visualización, `TothVertebras`, que se agrega a los grupos al medir. Las
+  punteadas son las que el modelo ve pero no usa para medir (cervicales
+  arriba; lumbares bajas o sacro abajo).
+- **L5 la marca el radiólogo**: el modelo no mira la pelvis y propone como L5
+  la última de su fila, que no es fiable. Una flecha «L5 (IA)» (herramienta
+  Flecha) apunta a esa vértebra; al arrastrarla, la vértebra bajo su punta
+  pasa a ser L5 y todos los nombres, y el texto de cada Cobb, cambian con
+  ella (`indiceL5`; más abajo de la última vértebra vista cuenta los lugares
+  que faltan). El ángulo no depende de los nombres. Borrar la flecha oculta
+  los contornos y los nombres.
+- Las correcciones van como las demás, a `/api/ia/columna/correccion`:
+  `{medida: 'cobb', curva}` con los 4 puntos de las dos líneas, o
+  `{medida: 'l5'}` con la punta y la cola de la flecha. El servicio las anota
+  en `columna-correcciones` (en el Mac mientras atienda él; pasan al
+  Supermicro al devolver).
+- El modelo es el público de Yi 2020 (pesos de AASCE, sin licencia declarada:
+  ayuda gratuita, no un producto). Contra los informes de csf (399 placas con
+  las 17 vértebras): mediana de la diferencia 3,5°, 70 % a ≤5°; en curvas de
+  20° o más se queda corto unos 4°. Detalle en
+  iaTunning/docs/columna-completa-investigacion.md.
+- En producción la columna viaja por `/ia/pierna` del relay con `ia=columna`
+  (ver `toth/cloudbuild.yaml`): el relay desplegado aún no tiene `/ia/columna`.
+
 ## Probar en local
 
 ```bash
@@ -175,7 +234,10 @@ APP_CONFIG=config/toth.js pnpm dev
 
 Sin datos de pacientes: `iaTunning/scripts/mac/indice_publico.py` hace de dicom-index con RX públicas
 (AV-DDH, BMPLE) y su docstring trae los servicios en el Mac (puertos 8196 y 8198, correcciones a un archivo aparte) y
-el proxy con `RELAY_BASE=http://localhost:3011`. Así se probó el Cobb el 2026-11-03.
+el proxy con `RELAY_BASE=http://localhost:3011`. Así se probó el Cobb el 2026-11-03. Para la columna no hay placas
+públicas: sirve una dibujada por programa (`columna-*.jpg`), que el modelo reconoce igual; las entradas
+`indice-columna`, `columna-prueba` y `proxy-columna-local` de `iaTunning/.claude/launch.json` arman ese entorno
+(2026-11-19).
 
 Tests: `node --test toth/*.test.mjs` y `npx jest` en esta carpeta (`cobb.test.ts` carga Cornerstone).
 
@@ -190,5 +252,5 @@ Tests: `node --test toth/*.test.mjs` y `npx jest` en esta carpeta (`cobb.test.ts
 3. **Servidor del visor** (Cloud Run, `toth/cloudbuild.yaml`):
    `IA_CADERAS_URL=$_RELAY_BASE/ia/caderas?client=$_IA_NODO` y
    `IA_CADERAS_TOKEN` desde Secret Manager; ídem `IA_PIERNA_URL` e
-   `IA_PIERNA_TOKEN`. Sin ellas el botón avisa que la medición no está
+   `IA_PIERNA_TOKEN`, e `IA_COLUMNA_URL` e `IA_COLUMNA_TOKEN`. Sin ellas el botón avisa que la medición no está
    configurada.

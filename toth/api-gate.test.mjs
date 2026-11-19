@@ -105,6 +105,18 @@ test('medir la pierna se acota igual que las caderas', () => {
   assert.equal(authorizeApiRequest('/ia/pierna/otra', propio, view).status, 404);
 });
 
+test('medir la columna se acota igual que las caderas', () => {
+  const propio = q({ client: 'nim', studyUID: ESTUDIO });
+  const ajeno = q({ client: 'nim', studyUID: OTRO_ESTUDIO });
+
+  assert.equal(authorizeApiRequest('/ia/columna', propio, view), null);
+  assert.equal(authorizeApiRequest('/ia/columna', ajeno, view).status, 403);
+  assert.equal(authorizeApiRequest('/ia/columna/correccion', propio, view), null);
+  assert.equal(authorizeApiRequest('/ia/columna/correccion', ajeno, view).status, 403);
+  assert.equal(authorizeApiRequest('/ia/columna', propio, null).status, 401);
+  assert.equal(authorizeApiRequest('/ia/columna/otra', propio, view).status, 404);
+});
+
 test('medir con IA en sesión: cualquier estudio, pero de su centro', () => {
   assert.equal(
     authorizeApiRequest('/ia/caderas', q({ client: 'nim', studyUID: OTRO_ESTUDIO }), sesion),

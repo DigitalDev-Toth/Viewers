@@ -39,10 +39,11 @@ type Seguido = {
   url: string; // la de la medición: la corrección va al lado
   imageId: string;
   // Lo que identifica la medida, distinto en caderas ({cadera, mitad}) y en la
-  // pierna ({pierna, mitad, medida}); el servidor del visor valida cada forma.
+  // pierna ({pierna, mitad, medida}) y en la columna ({medida, curva}); el
+  // servidor del visor valida cada forma.
   campos: Record<string, string>;
   modelo: string;
-  puntosIa: Punto[]; // 3 de un ángulo, 2 de un largo o desnivel de la pierna
+  puntosIa: Punto[]; // 3 de un ángulo, 2 de un largo o desnivel de la pierna o de la flecha de L5, 4 de un Cobb de columna
   enviados: Punto[];
   anotacion?: { data?: { handles?: { points?: number[][] } } };
   reloj?: ReturnType<typeof setTimeout>;
@@ -65,6 +66,7 @@ const centesimas = (n: number) => Math.round(n * 100) / 100;
  * igual que el servicio. Los cuatro de un Cobb de cadera pasan a los tres de
  * siempre con `tresDesdeCobb`, con el punto lateral a la distancia del
  * cartílago que le dio la IA: si no se tocó nada, salen los mismos `puntosIa`.
+ * Los de un Cobb de columna (la IA dio cuatro) se guardan tal cual.
  */
 function puntosImagen(s: Seguido): Punto[] | null {
   const puntos = s.anotacion?.data?.handles?.points;
@@ -75,7 +77,7 @@ function puntosImagen(s: Seguido): Punto[] | null {
     const [x, y] = csUtils.worldToImageCoords(s.imageId, p as [number, number, number]);
     return [centesimas(x - 0.5), centesimas(y - 0.5)] as Punto;
   });
-  if (imagen.length !== 4) {
+  if (imagen.length !== 4 || s.puntosIa.length === 4) {
     return imagen.length === s.puntosIa.length ? imagen : null;
   }
   const [lateral, tcc] = s.puntosIa;

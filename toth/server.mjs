@@ -14,6 +14,8 @@
  *   /api/ia/caderas/correccion → las correcciones del radiólogo, ídem
  *   /api/ia/pierna, /api/ia/pierna/correccion → lo mismo en una
  *                  telerradiografía de EEII (ia-pierna.mjs)
+ *   /api/ia/columna, /api/ia/columna/correccion → lo mismo en una placa de
+ *                  columna completa (ia-columna.mjs)
  *   /api/*       → relay (con el token), sólo con cookie válida
  *   /*           → dist/, con fallback a index.html para las rutas de la SPA
  *
@@ -35,6 +37,8 @@
  *   IA_CADERAS_TOKEN     su Bearer (ver ia-caderas.mjs)
  *   IA_PIERNA_URL        ídem para /api/ia/pierna (ver ia-pierna.mjs)
  *   IA_PIERNA_TOKEN      su Bearer
+ *   IA_COLUMNA_URL       ídem para /api/ia/columna (ver ia-columna.mjs)
+ *   IA_COLUMNA_TOKEN     su Bearer
  */
 
 import http from 'node:http';
@@ -61,6 +65,12 @@ import {
   parseCorreccion,
   parsePedido,
 } from './ia-caderas.mjs';
+import {
+  configIaColumna,
+  medirColumna,
+  parseCorreccionColumna,
+  parsePedidoColumna,
+} from './ia-columna.mjs';
 import {
   configIaPierna,
   medirPierna,
@@ -294,6 +304,34 @@ async function corregirIaPierna(req, res, params) {
   enviarJson(res, await guardarCorreccion(pedido, correccion, configIaPierna()));
 }
 
+async function medirIaColumna(res, params) {
+  const { pedido, status, message } = parsePedidoColumna(params);
+  if (!pedido) {
+    denied(res, status, message);
+    return;
+  }
+  const opciones = { relayBase: RELAY.origin, relayToken: TOKEN, ...configIaColumna() };
+  enviarJson(res, await medirColumna(pedido, opciones));
+}
+
+async function corregirIaColumna(req, res, params) {
+  if (req.method !== 'POST') {
+    denied(res, 405, 'sólo POST');
+    return;
+  }
+  const texto = await leerCuerpo(req).catch(() => null);
+  if (texto === null) {
+    denied(res, 413, 'corrección demasiado grande');
+    return;
+  }
+  const { pedido, correccion, status, message } = parseCorreccionColumna(params, texto);
+  if (!correccion) {
+    denied(res, status, message);
+    return;
+  }
+  enviarJson(res, await guardarCorreccion(pedido, correccion, configIaColumna()));
+}
+
 function serveStatic(res, pathname) {
   // Un `%` mal formado (GET /%) hace lanzar a decodeURIComponent.
   let decoded;
@@ -363,6 +401,12 @@ function handle(req, res) {
     }
     if (apiPath === '/ia/pierna/correccion') {
       return corregirIaPierna(req, res, new URLSearchParams(search));
+    }
+    if (apiPath === '/ia/columna') {
+      return medirIaColumna(res, new URLSearchParams(search));
+    }
+    if (apiPath === '/ia/columna/correccion') {
+      return corregirIaColumna(req, res, new URLSearchParams(search));
     }
 
     proxyToRelay(req, res, apiPath, search);

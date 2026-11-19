@@ -37,6 +37,10 @@
  * Y en una telerradiografía de EEII (/ia/pierna, ver ia-pierna.mjs):
  *
  *   IA_PIERNA_URL=http://10.10.10.2:8098/ia/pierna IA_PIERNA_TOKEN=... (la misma clave)
+ *
+ * Y en una placa de columna completa (/ia/columna, ver ia-columna.mjs):
+ *
+ *   IA_COLUMNA_URL=http://127.0.0.1:8094/ia/columna (el servicio en el Mac; desde 127.0.0.1 no pide clave)
  */
 
 import crypto from 'node:crypto';
@@ -52,6 +56,12 @@ import {
   parseCorreccion,
   parsePedido,
 } from './ia-caderas.mjs';
+import {
+  configIaColumna,
+  medirColumna,
+  parseCorreccionColumna,
+  parsePedidoColumna,
+} from './ia-columna.mjs';
 import {
   configIaPierna,
   medirPierna,
@@ -104,6 +114,8 @@ const ALLOWED = [
   /^\/ia\/caderas\/correccion$/,
   /^\/ia\/pierna$/,
   /^\/ia\/pierna\/correccion$/,
+  /^\/ia\/columna$/,
+  /^\/ia\/columna\/correccion$/,
 ];
 
 if (!TOKEN && RELAY.protocol === 'https:') {
@@ -177,6 +189,37 @@ const server = http.createServer((req, res) => {
           return;
         }
         guardarCorreccion(pedido, correccion, configIaPierna()).then(r => enviarJson(res, r, cors));
+      });
+    return;
+  }
+
+  if (pathname === '/ia/columna') {
+    const { pedido, status, message } = parsePedidoColumna(params);
+    const cors = { 'Access-Control-Allow-Origin': ORIGIN };
+    if (!pedido) {
+      enviarJson(res, { status, body: { ok: false, motivo: message } }, cors);
+      return;
+    }
+    medirColumna(pedido, { relayBase: RELAY.origin, relayToken: TOKEN, ...configIaColumna() }).then(
+      r => enviarJson(res, r, cors)
+    );
+    return;
+  }
+
+  if (pathname === '/ia/columna/correccion') {
+    const cors = { 'Access-Control-Allow-Origin': ORIGIN };
+    leerCuerpo(req)
+      .catch(() => null)
+      .then(texto => {
+        const { pedido, correccion, status, message } =
+          texto === null
+            ? { status: 413, message: 'corrección demasiado grande' }
+            : parseCorreccionColumna(params, texto);
+        if (!correccion) {
+          enviarJson(res, { status, body: { ok: false, motivo: message } }, cors);
+          return;
+        }
+        guardarCorreccion(pedido, correccion, configIaColumna()).then(r => enviarJson(res, r, cors));
       });
     return;
   }

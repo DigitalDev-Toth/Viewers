@@ -19,7 +19,7 @@
 // /ia/caderas no va al relay tal cual: la atiende ia-caderas.mjs, que pide al
 // relay el JPEG de esa misma instancia. Por eso se acota igual que /wado. Lo
 // mismo su corrección: lleva la query de la medición. /ia/pierna, igual
-// (ia-pierna.mjs).
+// (ia-pierna.mjs), y /ia/columna (ia-columna.mjs).
 export const API_ROUTES = [
   { re: /^\/wado$/, studyFrom: 'query' },
   { re: /^\/study\/([^/]+)$/, studyFrom: 'path' },
@@ -28,6 +28,8 @@ export const API_ROUTES = [
   { re: /^\/ia\/caderas\/correccion$/, studyFrom: 'query' },
   { re: /^\/ia\/pierna$/, studyFrom: 'query' },
   { re: /^\/ia\/pierna\/correccion$/, studyFrom: 'query' },
+  { re: /^\/ia\/columna$/, studyFrom: 'query' },
+  { re: /^\/ia\/columna\/correccion$/, studyFrom: 'query' },
 ];
 
 export function matchApiRoute(apiPath) {

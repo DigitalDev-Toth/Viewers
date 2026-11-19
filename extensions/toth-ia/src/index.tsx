@@ -1,8 +1,10 @@
 /**
  * «Medir IA»: un botón que deja medido el índice acetabular de una RX de
- * pelvis pediátrica, como dos ángulos que el radiólogo revisa y corrige, o el
- * eje, el mLDFA y el MPTA de cada pierna en una telerradiografía de EEII.
- * Cuál de las dos, lo decide la forma de la imagen (`esTelerradiografia`).
+ * pelvis pediátrica, como dos ángulos que el radiólogo revisa y corrige; el
+ * eje, el mLDFA y el MPTA de cada pierna en una telerradiografía de EEII; o el
+ * Cobb de una columna completa. Una placa alta (`esTelerradiografia`) es una
+ * pierna o una columna, y eso lo decide el modelo de columna al mirarla
+ * (`medirAlta`); lo demás va a caderas.
  *
  * Extensión aparte de las otras toth-* porque depende de un servicio externo
  * (el modelo en el Supermicro) y se puede apagar sacándola de la config sin
@@ -15,9 +17,11 @@ import { ToolbarService } from '@ohif/core';
 import { escucharCorrecciones } from './correcciones';
 import { escucharHilgenreiner } from './hilgenreiner';
 import { id } from './id.js';
+import { medirAlta } from './medirColumna';
 import { medirIndiceAcetabular } from './medirIndiceAcetabular';
 import { medirPierna } from './medirPierna';
 import { esTelerradiografia } from './pierna';
+import { escucharVertebras } from './vertebras';
 
 const BUTTON_ID = 'MedirIndiceAcetabular';
 
@@ -28,13 +32,13 @@ const medirButton = {
     icon: 'tool-angle',
     label: 'Medir IA',
     tooltip:
-      'Medir con IA: índice acetabular en una RX de pelvis, o eje, mLDFA y MPTA en una telerradiografía de EEII (Mayús + M)',
+      'Medir con IA: índice acetabular en una RX de pelvis, eje, mLDFA y MPTA en una telerradiografía de EEII, o Cobb en una columna completa (Mayús + M)',
     commands: 'medirIA',
     evaluate: 'evaluate.action',
   },
 };
 
-/** Pierna si la imagen del cuadro activo es una telerradiografía; si no, caderas. */
+/** Columna o pierna si la imagen del cuadro activo es una placa alta; si no, caderas. */
 function medirIA({ servicesManager }) {
   const { viewportGridService, cornerstoneViewportService } = servicesManager.services;
   const viewport = cornerstoneViewportService.getCornerstoneViewport(
@@ -43,7 +47,7 @@ function medirIA({ servicesManager }) {
   const imageId: string | undefined = viewport?.getCurrentImageId?.();
   const instancia = imageId ? metaData.get('instance', imageId) : undefined;
   return esTelerradiografia(instancia)
-    ? medirPierna({ servicesManager })
+    ? medirAlta({ servicesManager })
     : medirIndiceAcetabular({ servicesManager });
 }
 
@@ -64,6 +68,7 @@ const tothIaExtension = {
   preRegistration: () => {
     escucharCorrecciones();
     escucharHilgenreiner();
+    escucharVertebras();
   },
 
   getCommandsModule: ({ servicesManager }) => ({
@@ -76,6 +81,9 @@ const tothIaExtension = {
       },
       medirPierna: {
         commandFn: () => medirPierna({ servicesManager }),
+      },
+      medirColumna: {
+        commandFn: () => medirAlta({ servicesManager }),
       },
     },
     defaultContext: 'DEFAULT',

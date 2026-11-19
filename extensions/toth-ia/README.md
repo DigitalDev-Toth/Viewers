@@ -54,7 +54,13 @@ servidor del visor ──POST JPEG──▶ ia-caderas (Supermicro, iaTunning/sc
     para las dos caderas.
 - Las etiquetas dicen de qué cadera del paciente es cada ángulo, leyendo
   `PatientOrientation` del archivo (en una AP habitual, `L\F`: la izquierda de
-  la imagen es la cadera derecha).
+  la imagen es la cadera derecha). Desde Cornerstone 5 el archivo ya no
+  queda en la caché del cargador sino «naturalizado» en los metadatos:
+  `orientacion()` busca en los dos lados. Entre la subida a Cornerstone 5 y el
+  2026-11-19 sólo miraba la caché, así que no encontraba el dato y las
+  etiquetas de caderas y pierna suponían siempre la placa habitual, también
+  en las volteadas (`R\F`). toth-overlay lee esa misma caché: conviene
+  revisarlo.
 - El ángulo es el de las líneas dibujadas, sin la calibración por centro: en
   csf da en promedio ~1,9° más que los informes (los radiólogos ponen el borde
   del techo en otro lugar). Las mediciones viven en la sesión, como las
@@ -188,10 +194,8 @@ servidor del visor ──POST JPEG──▶ ia-columna (iaTunning/scripts/servic
   las líneas si el radiólogo las mueve: «Cobb 24°», entre qué vértebras va
   («T7–L4», las más cercanas al medio de cada línea) y la convexidad. El lado
   es el del paciente si el archivo trae `PatientOrientation`; si no, «a la
-  derecha de la imagen». Ojo: Cornerstone 5 ya no deja el archivo en la caché
-  que lee `orientacion()` (lo guarda «naturalizado» en los metadatos);
-  `orientacionDelArchivo` busca en los dos lados. Caderas y pierna siguen con
-  `orientacion()`, que hoy cae siempre en la orientación habitual.
+  derecha de la imagen». En caderas y pierna, sin el dato se supone la placa
+  habitual.
 - **Las vértebras** se dibujan tenues con su nombre (`vertebras.ts`): no son
   mediciones (llenarían el panel), sino una herramienta sólo de
   visualización, `TothVertebras`, que se agrega a los grupos al medir. Las

@@ -14,7 +14,7 @@
  * dibujo y `toth/ia-columna.mjs` para el servidor.
  */
 
-import { Enums as csEnums, metaData, utilities as csUtils, type Types } from '@cornerstonejs/core';
+import { metaData, utilities as csUtils, type Types } from '@cornerstonejs/core';
 import { ArrowAnnotateTool, CobbAngleTool, ToolGroupManager } from '@cornerstonejs/tools';
 
 import {
@@ -36,27 +36,6 @@ import { columnaDe, fijarColumna, instalarVertebras, l5De } from './vertebras';
 
 const TITULO = 'Medir IA';
 const ENVUELTO = Symbol('toth-ia-columna');
-
-/**
- * PatientOrientation del archivo. Cornerstone 5 ya no deja el archivo en la
- * caché que lee `orientacion` (lo guarda «naturalizado» en los metadatos), así
- * que se busca también ahí. Sin el dato no se supone nada: la convexidad se
- * nombra por el lado de la imagen.
- */
-function orientacionDelArchivo(imageId: string): string | undefined {
-  const delArchivo = orientacion(imageId);
-  if (delArchivo) {
-    return delArchivo;
-  }
-  const modulo =
-    (csEnums as unknown as { MetadataModules?: { NATURALIZED?: string } }).MetadataModules
-      ?.NATURALIZED ?? 'naturalized';
-  const valor = metaData.get(modulo, imageId)?.PatientOrientation;
-  if (Array.isArray(valor) && valor.length) {
-    return valor.join('\\');
-  }
-  return typeof valor === 'string' && valor.trim() ? valor : undefined;
-}
 
 /** El texto de un Cobb de columna («Cobb 24°», «T7–L4», «convexidad derecha»), o null si la anotación no es de la IA. */
 function textoDeCobb(data, targetId: unknown): string[] | null {
@@ -105,7 +84,8 @@ function dibujarColumna(
   instalarVertebras();
   // Sobre la imagen que se midió, aunque el cuadro haya avanzado mientras tanto.
   borrarAnteriores(imageId, PREFIJOS_COLUMNA);
-  const lado = orientacionDelArchivo(imageId);
+  // Sin el dato no se supone nada: la convexidad se nombra por el lado de la imagen.
+  const lado = orientacion(imageId);
   const estado = fijarColumna(imageId, {
     vertebras: cuerpo.vertebras,
     l5: cuerpo.l5,

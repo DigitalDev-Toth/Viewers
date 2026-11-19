@@ -213,6 +213,19 @@ export function tresDesdeCobb(p: Cuatro, largo: number): Tres {
 }
 
 /**
+ * PatientOrientation (0020,0020) como texto `a\\b`, venga como lista (así
+ * queda en los metadatos de Cornerstone 5) o ya como texto (así lo da el
+ * archivo). undefined si no hay nada que leer.
+ */
+export function textoOrientacion(valor: unknown): string | undefined {
+  if (Array.isArray(valor)) {
+    const partes = valor.map(v => String(v ?? '').trim()).filter(Boolean);
+    return partes.length ? partes.join('\\') : undefined;
+  }
+  return typeof valor === 'string' && valor.trim() ? valor.trim() : undefined;
+}
+
+/**
  * Qué cadera del paciente queda en la mitad izquierda de la imagen.
  *
  * PatientOrientation (0020,0020) dice hacia dónde del paciente avanzan las

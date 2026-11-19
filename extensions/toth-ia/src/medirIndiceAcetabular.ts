@@ -4,7 +4,12 @@
  * `toth/ia-caderas.mjs` para el lado del servidor.
  */
 
-import { getEnabledElementByViewportId, metaData, utilities as csUtils } from '@cornerstonejs/core';
+import {
+  Enums as csEnums,
+  getEnabledElementByViewportId,
+  metaData,
+  utilities as csUtils,
+} from '@cornerstonejs/core';
 import {
   AngleTool,
   ArrowAnnotateTool,
@@ -23,6 +28,7 @@ import {
   caderaDeLaIzquierda,
   cobbCaderas,
   etiqueta,
+  textoOrientacion,
   textosCaderas,
   urlMedicion,
   type Mitad,
@@ -31,12 +37,33 @@ import {
 
 const TITULO = 'Medir IA';
 
-/** PatientOrientation del archivo ya bajado (el manifiesto no la trae), como hace toth-overlay. */
+/**
+ * PatientOrientation del archivo ya bajado (el manifiesto no la trae).
+ *
+ * Hasta Cornerstone 4 el archivo quedaba parseado en la caché del cargador
+ * (`dataSetCacheManager`), que es de donde también lee toth-overlay. Desde
+ * Cornerstone 5 las imágenes se cargan «naturalizadas» y esa caché queda
+ * vacía: sin mirar además en los metadatos, esto devolvía siempre undefined y
+ * las etiquetas suponían la placa habitual aunque el archivo dijera que venía
+ * volteada (corregido el 2026-11-19).
+ */
 export function orientacion(imageId: string): string | undefined {
   try {
     const { url } = wadouri.parseImageId(imageId);
-    const dataSet = wadouri.dataSetCacheManager.get(url);
-    return dataSet?.string?.('x00200020');
+    const delArchivo = textoOrientacion(
+      wadouri.dataSetCacheManager.get(url)?.string?.('x00200020')
+    );
+    if (delArchivo) {
+      return delArchivo;
+    }
+  } catch {
+    // Una imagen que no viene de WADO-URI: queda lo de los metadatos.
+  }
+  try {
+    const modulo =
+      (csEnums as unknown as { MetadataModules?: { NATURALIZED?: string } }).MetadataModules
+        ?.NATURALIZED ?? 'naturalized';
+    return textoOrientacion(metaData.get(modulo, imageId)?.PatientOrientation);
   } catch {
     return undefined;
   }

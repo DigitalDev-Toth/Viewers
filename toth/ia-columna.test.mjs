@@ -13,7 +13,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { guardarCorreccion } from './ia-caderas.mjs';
+import { medirPierna } from './ia-pierna.mjs';
 import {
+  compartirBajadas,
   configIaColumna,
   medirColumna,
   parseCorreccionColumna,
@@ -232,4 +234,79 @@ test('la corrección va al servicio de columna como JSON', async () => {
   assert.equal(new URL(llamadas[0].url).pathname, '/ia/columna');
   assert.equal(llamadas[0].opciones.headers['content-type'], 'application/json');
   assert.equal(JSON.parse(llamadas[0].opciones.body).curva, 'principal');
+});
+
+// ── la bajada compartida ───────────────────────────────────────────────────
+
+test('columna y pierna a la vez bajan el JPEG una sola vez', async () => {
+  const { pedido } = parsePedidoColumna(q(valido));
+  const { fetchImpl, llamadas } = dobleFetch();
+  const compartido = compartirBajadas(fetchImpl);
+
+  const [columna, pierna] = await Promise.all([
+    medirColumna(pedido, opciones({ fetchImpl: compartido })),
+    medirPierna(
+      pedido,
+      opciones({
+        fetchImpl: compartido,
+        iaUrl: 'https://relay.example/ia/pierna?client=supermicro',
+      })
+    ),
+  ]);
+
+  assert.equal(columna.status, 200);
+  assert.equal(pierna.status, 200);
+  assert.equal(llamadas.filter(l => l.url.includes('/wado?')).length, 1);
+  const servicios = llamadas.filter(l => !l.url.includes('/wado?'));
+  assert.equal(servicios.length, 2);
+  for (const s of servicios) {
+    assert.deepEqual(Buffer.from(s.opciones.body), JPEG); // cada una manda la imagen entera
+  }
+});
+
+test('la bajada compartida vence, no guarda los errores y no toca lo que no es /wado', async () => {
+  let estado = 502;
+  const llamadas = [];
+  const base = async (url, opciones) => {
+    llamadas.push(String(url));
+    return String(url).includes('/wado?')
+      ? respuesta(estado, estado === 200 ? JPEG : 'x', estado === 200 ? 'image/jpeg' : 'text/plain')
+      : respuesta(200, { ok: true });
+  };
+  const compartido = compartirBajadas(base, { ms: 30 });
+  const wado = 'https://relay.example/wado?objectUID=1.2';
+
+  assert.equal((await compartido(wado)).status, 502);
+  estado = 200;
+  const r = await compartido(wado); // el 502 no quedó guardado
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-type'), 'image/jpeg');
+  assert.deepEqual(Buffer.from(await r.arrayBuffer()), JPEG);
+  await compartido(wado); // este sí sale de lo guardado
+  assert.equal(llamadas.length, 2);
+  await new Promise(listo => setTimeout(listo, 60));
+  await compartido(wado); // ya venció
+  assert.equal(llamadas.length, 3);
+
+  await compartido('https://relay.example/ia/columna?x=1', { method: 'POST', body: JPEG });
+  await compartido('https://relay.example/ia/columna?x=1', { method: 'POST', body: JPEG });
+  await compartido('https://relay.example/wado?objectUID=1.2', { method: 'POST', body: JPEG });
+  assert.equal(llamadas.length, 6);
+});
+
+test('si la bajada falla, la siguiente vuelve a intentarlo', async () => {
+  let intentos = 0;
+  const base = async () => {
+    intentos += 1;
+    if (intentos === 1) {
+      throw new Error('sin red');
+    }
+    return respuesta(200, JPEG, 'image/jpeg');
+  };
+  const compartido = compartirBajadas(base);
+  const wado = 'https://relay.example/wado?objectUID=1.3';
+
+  await assert.rejects(compartido(wado));
+  assert.equal((await compartido(wado)).status, 200);
+  assert.equal(intentos, 2);
 });

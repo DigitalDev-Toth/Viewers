@@ -66,6 +66,7 @@ import {
   parsePedido,
 } from './ia-caderas.mjs';
 import {
+  compartirBajadas,
   configIaColumna,
   medirColumna,
   parseCorreccionColumna,
@@ -276,13 +277,21 @@ async function corregirIa(req, res, params) {
   enviarJson(res, await guardarCorreccion(pedido, correccion, configIa()));
 }
 
+// Columna y pierna piden el mismo JPEG a la vez (una placa alta puede ser cualquiera de las dos).
+const fetchWado = compartirBajadas();
+
 async function medirIaPierna(res, params) {
   const { pedido, status, message } = parsePedidoPierna(params);
   if (!pedido) {
     denied(res, status, message);
     return;
   }
-  const opciones = { relayBase: RELAY.origin, relayToken: TOKEN, ...configIaPierna() };
+  const opciones = {
+    relayBase: RELAY.origin,
+    relayToken: TOKEN,
+    fetchImpl: fetchWado,
+    ...configIaPierna(),
+  };
   enviarJson(res, await medirPierna(pedido, opciones));
 }
 
@@ -310,7 +319,12 @@ async function medirIaColumna(res, params) {
     denied(res, status, message);
     return;
   }
-  const opciones = { relayBase: RELAY.origin, relayToken: TOKEN, ...configIaColumna() };
+  const opciones = {
+    relayBase: RELAY.origin,
+    relayToken: TOKEN,
+    fetchImpl: fetchWado,
+    ...configIaColumna(),
+  };
   enviarJson(res, await medirColumna(pedido, opciones));
 }
 

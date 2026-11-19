@@ -120,6 +120,50 @@ export function parseCorreccionColumna(params, texto) {
   };
 }
 
+/**
+ * Un `fetch` que comparte las bajadas de /wado. Una placa alta se mide dos
+ * veces a la vez (como columna y como pierna: el navegador no sabe cuál es) y
+ * las dos piden el mismo JPEG al centro, que tiene que armarlo desde un DICOM
+ * de decenas de MB. Con esto la segunda espera a la primera en vez de pedirlo
+ * de nuevo. Sólo los GET de /wado, por URL exacta, y sólo `ms` milisegundos;
+ * una respuesta que no sea 200 no se guarda. Lo demás pasa tal cual.
+ */
+export function compartirBajadas(fetchBase = fetch, { ms = 20000, max = 8 } = {}) {
+  const bajadas = new Map(); // url → { cuando, promesa }
+  return async (url, opciones = {}) => {
+    const clave = String(url);
+    if ((opciones.method ?? 'GET') !== 'GET' || !clave.includes('/wado?')) {
+      return fetchBase(url, opciones);
+    }
+    const ahora = Date.now();
+    for (const [k, v] of bajadas) {
+      if (ahora - v.cuando > ms) {
+        bajadas.delete(k);
+      }
+    }
+    let bajada = bajadas.get(clave);
+    if (!bajada) {
+      const promesa = fetchBase(url, opciones).then(async r => ({
+        status: r.status,
+        tipo: r.headers.get('content-type') ?? '',
+        cuerpo: Buffer.from(await r.arrayBuffer()),
+      }));
+      bajada = { cuando: ahora, promesa };
+      bajadas.set(clave, bajada);
+      const soltar = () => bajadas.get(clave) === bajada && bajadas.delete(clave);
+      promesa.then(r => r.status !== 200 && soltar(), soltar);
+      if (bajadas.size > max) {
+        bajadas.delete(bajadas.keys().next().value);
+      }
+    }
+    const { status, tipo, cuerpo } = await bajada.promesa;
+    return new Response(cuerpo.length ? cuerpo : null, {
+      status,
+      headers: tipo ? { 'content-type': tipo } : {},
+    });
+  };
+}
+
 /** Configuración desde el entorno del proceso. */
 export function configIaColumna(env = process.env) {
   return { iaUrl: env.IA_COLUMNA_URL ?? '', iaToken: env.IA_COLUMNA_TOKEN ?? '' };

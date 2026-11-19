@@ -57,6 +57,7 @@ import {
   parsePedido,
 } from './ia-caderas.mjs';
 import {
+  compartirBajadas,
   configIaColumna,
   medirColumna,
   parseCorreccionColumna,
@@ -123,6 +124,9 @@ if (!TOKEN && RELAY.protocol === 'https:') {
   process.exit(1);
 }
 
+// Columna y pierna piden el mismo JPEG a la vez (una placa alta puede ser cualquiera de las dos).
+const fetchWado = compartirBajadas();
+
 const server = http.createServer((req, res) => {
   const { pathname, search } = new URL(req.url, 'http://localhost');
 
@@ -169,9 +173,12 @@ const server = http.createServer((req, res) => {
       enviarJson(res, { status, body: { ok: false, motivo: message } }, cors);
       return;
     }
-    medirPierna(pedido, { relayBase: RELAY.origin, relayToken: TOKEN, ...configIaPierna() }).then(r =>
-      enviarJson(res, r, cors)
-    );
+    medirPierna(pedido, {
+      relayBase: RELAY.origin,
+      relayToken: TOKEN,
+      fetchImpl: fetchWado,
+      ...configIaPierna(),
+    }).then(r => enviarJson(res, r, cors));
     return;
   }
 
@@ -200,9 +207,12 @@ const server = http.createServer((req, res) => {
       enviarJson(res, { status, body: { ok: false, motivo: message } }, cors);
       return;
     }
-    medirColumna(pedido, { relayBase: RELAY.origin, relayToken: TOKEN, ...configIaColumna() }).then(
-      r => enviarJson(res, r, cors)
-    );
+    medirColumna(pedido, {
+      relayBase: RELAY.origin,
+      relayToken: TOKEN,
+      fetchImpl: fetchWado,
+      ...configIaColumna(),
+    }).then(r => enviarJson(res, r, cors));
     return;
   }
 

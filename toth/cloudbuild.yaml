@@ -23,6 +23,7 @@ substitutions:
   # La columna viaja por /ia/pierna con ia=columna: el relay desplegado aún no tiene /ia/columna (está en su
   # repositorio, pero redesplegarlo corta a todos los centros) y el conector del nodo la devuelve a su ruta
   # (iaTunning/scripts/conector_relay.py, ALIAS). Con el relay al día: IA_COLUMNA_URL=$_RELAY_BASE/ia/columna?client=$_IA_NODO.
+  # El borrador de densitometría viaja igual, con ia=dxa, hacia servicio_dxa.py (en el Mac desde 2026-11-23).
   _IA_NODO: supermicro
 
 steps:
@@ -60,8 +61,8 @@ steps:
       # MIRROR_LINK_SECRETS (en plural) porque el relay tiene dos valores para
       # poder rotar: si acá va sólo uno, los enlaces firmados con el otro
       # dejan de abrir.
-      - --set-secrets=RELAY_REQUEST_TOKEN=relay-request-token:latest,MIRROR_LINK_SECRETS=mirror-link-secrets:latest,IA_CADERAS_TOKEN=relay-request-token:latest,IA_PIERNA_TOKEN=relay-request-token:latest,IA_COLUMNA_TOKEN=relay-request-token:latest
-      - --set-env-vars=RELAY_BASE=$_RELAY_BASE,PUBLIC_ORIGIN=$_PUBLIC_ORIGIN,IA_CADERAS_URL=$_RELAY_BASE/ia/caderas?client=$_IA_NODO,IA_PIERNA_URL=$_RELAY_BASE/ia/pierna?client=$_IA_NODO,IA_COLUMNA_URL=$_RELAY_BASE/ia/pierna?client=$_IA_NODO&ia=columna
+      - --set-secrets=RELAY_REQUEST_TOKEN=relay-request-token:latest,MIRROR_LINK_SECRETS=mirror-link-secrets:latest,IA_CADERAS_TOKEN=relay-request-token:latest,IA_PIERNA_TOKEN=relay-request-token:latest,IA_COLUMNA_TOKEN=relay-request-token:latest,IA_DXA_TOKEN=relay-request-token:latest
+      - --set-env-vars=RELAY_BASE=$_RELAY_BASE,PUBLIC_ORIGIN=$_PUBLIC_ORIGIN,IA_CADERAS_URL=$_RELAY_BASE/ia/caderas?client=$_IA_NODO,IA_PIERNA_URL=$_RELAY_BASE/ia/pierna?client=$_IA_NODO,IA_COLUMNA_URL=$_RELAY_BASE/ia/pierna?client=$_IA_NODO&ia=columna,IA_DXA_URL=$_RELAY_BASE/ia/pierna?client=$_IA_NODO&ia=dxa
       # Salida directa a la VPC (igual que mirror-viewer) para llegar al relay
       # por IP interna; el resto del tráfico sigue saliendo por internet.
       - --network=network-cuidate2

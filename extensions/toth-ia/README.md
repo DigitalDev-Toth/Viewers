@@ -308,9 +308,8 @@ Tests: `node --test toth/*.test.mjs` y `npx jest` en esta carpeta (`cobb.test.ts
    `IA_CADERAS_TOKEN` desde Secret Manager; ídem `IA_PIERNA_URL` e
    `IA_PIERNA_TOKEN`, e `IA_COLUMNA_URL` e `IA_COLUMNA_TOKEN`. Sin ellas el botón avisa que la medición no está
    configurada.
-4. **Densitometría: sin desplegar** (2026-11-23). Lo que falta, en orden: (a) el servicio `ia-dxa` (puerto 8097,
-   `iaTunning/servicios/ia-dxa.service`) donde estén los demás; (b) que el conector lo alcance: `/ia/dxa` en
-   `UPSTREAM_RUTAS` y, mientras el relay desplegado no tenga esa ruta, el alias `("/ia/pierna", "dxa")` en
-   `conector_relay.py`, como la columna; (c) en `cloudbuild.yaml`,
-   `IA_DXA_URL=$_RELAY_BASE/ia/pierna?client=$_IA_NODO&ia=dxa` e `IA_DXA_TOKEN` desde Secret Manager. Sin
-   `IA_DXA_URL` el botón responde, en una densitometría, que el informe no está disponible.
+4. **Densitometría** (2026-11-23). El servicio `ia-dxa` (puerto 8097) corre en el Mac con los demás
+   (`iaTunning/scripts/mac/respaldo_mac.py`, entorno `~/ia-respaldo/venv-dxa`; no es esencial) y el conector lo
+   alcanza por `/ia/pierna` con `ia=dxa` (alias en `conector_relay.py`, como la columna). `cloudbuild.yaml` ya trae
+   `IA_DXA_URL` e `IA_DXA_TOKEN`: falta desplegar el visor desde esta rama. Sin `IA_DXA_URL` el botón responde, en
+   una densitometría, que el informe no está disponible.

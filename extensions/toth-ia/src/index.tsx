@@ -17,7 +17,7 @@ import { metaData } from '@cornerstonejs/core';
 import { ToolbarService } from '@ohif/core';
 
 import { escucharCorrecciones } from './correcciones';
-import { esDensitometria } from './dxa';
+import { esDensitometria, type InstanciaDxa } from './dxa';
 import { escucharHilgenreiner } from './hilgenreiner';
 import { id } from './id.js';
 import { informarDxa, instanciasDelEstudioActivo } from './informarDxa';
@@ -48,7 +48,13 @@ const medirButton = {
  */
 function medirIA({ servicesManager }) {
   const { viewportGridService, cornerstoneViewportService } = servicesManager.services;
-  const instancias = instanciasDelEstudioActivo(servicesManager);
+  // Si mirar el estudio fallara por lo que sea, las mediciones de siempre no pueden depender de eso.
+  let instancias: InstanciaDxa[] = [];
+  try {
+    instancias = instanciasDelEstudioActivo(servicesManager);
+  } catch {
+    instancias = [];
+  }
   if (instancias.some(esDensitometria)) {
     return informarDxa({ servicesManager, instancias });
   }

@@ -240,8 +240,11 @@ servidor del visor ──POST con todas las partes juntas──▶ ia-dxa (iaTun
   firma. Detalle y validación en iaTunning/docs/densitometria/investigacion.md.
 - `medirIA` mira primero el **estudio** del cuadro activo, no la imagen
   (`instanciasDelEstudioActivo`): si es una densitometría (`esDensitometria`:
-  modalidad BMD, o el estudio rotulado «bmd», «DXA…» o «densitometría»), va a
-  `informarDxa`. Así funciona también con un PDF abierto.
+  modalidad BMD, o el estudio o alguna serie rotulados «bmd», «DXA…» o
+  «densitometría»), va a `informarDxa`. Así funciona también con un PDF o con
+  una imagen chica del barrido abierta. Las series cuentan porque en Radymed el
+  índice trae a veces «NA» como descripción del estudio (2026-11-23), y el GE
+  Lunar llama a sus series «Informes DXA» e «Imágenes DXA».
 - **Qué se lee** depende del equipo (`partesDxa`):
   - *csf* guarda la página de resultados como capturas secundarias: van como
     `jpeg` y el servicio las lee con OCR local. El JPEG es el de /wado a tamaño

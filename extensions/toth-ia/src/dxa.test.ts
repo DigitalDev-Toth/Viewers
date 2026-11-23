@@ -59,6 +59,38 @@ const RADYMED = [
   ),
 ];
 
+// Otro estudio de Radymed, como llegó el 2026-11-23: el índice trae «NA» como descripción del estudio, y además de los
+// PDF y los SR vienen tres imágenes chicas del barrido (CR). Sólo las series dicen qué es.
+const RADYMED_NA = [
+  ...[1, 2].map(n =>
+    instancia(n, {
+      SOPClassUID: PDF,
+      Modality: 'SR',
+      StudyDescription: 'NA',
+      SeriesDescription: 'Informes DXA',
+      url: wado(`1.2.410.1.3.${n}`, 'radymed'),
+    })
+  ),
+  ...[3, 4, 5].map(n =>
+    instancia(n, {
+      SOPClassUID: '1.2.840.10008.5.1.4.1.1.1',
+      Modality: 'CR',
+      StudyDescription: 'NA',
+      SeriesDescription: 'Imágenes DXA',
+      url: wado(`1.2.410.1.3.${n}`, 'radymed'),
+    })
+  ),
+  ...[6, 7].map(n =>
+    instancia(n, {
+      SOPClassUID: SR,
+      Modality: 'SR',
+      StudyDescription: 'NA',
+      SeriesDescription: undefined,
+      url: wado(`1.2.410.1.3.${n}`, 'radymed'),
+    })
+  ),
+];
+
 describe('esDensitometria', () => {
   it('reconoce el estudio por cómo lo rotula el equipo o por la modalidad', () => {
     for (const d of [
@@ -74,6 +106,14 @@ describe('esDensitometria', () => {
     expect(esDensitometria({ Modality: 'BMD' })).toBe(true);
   });
 
+  it('reconoce el estudio por la serie cuando la descripción del estudio no sirve', () => {
+    expect(
+      esDensitometria({ StudyDescription: 'NA', SeriesDescription: 'Imágenes DXA', Modality: 'CR' })
+    ).toBe(true);
+    expect(RADYMED_NA.some(esDensitometria)).toBe(true);
+    expect(RADYMED_NA.filter(i => i.Modality === 'CR').every(esDensitometria)).toBe(true); // con la imagen del barrido abierta
+  });
+
   it('no confunde otros estudios', () => {
     for (const d of [
       'RX PELVIS AP',
@@ -86,6 +126,12 @@ describe('esDensitometria', () => {
       expect(esDensitometria({ StudyDescription: d, Modality: 'DX' })).toBe(false);
     }
     expect(esDensitometria({ Modality: 'SC' })).toBe(false); // una captura cualquiera no es una densitometría
+    expect(
+      esDensitometria({ StudyDescription: 'NA', SeriesDescription: 'AP', Modality: 'CR' })
+    ).toBe(false);
+    expect(
+      esDensitometria({ StudyDescription: 'RX PELVIS', SeriesDescription: 'Pelvis AP (Abdxal)' })
+    ).toBe(false);
     expect(esDensitometria(undefined)).toBe(false);
   });
 });
@@ -101,6 +147,12 @@ describe('partesDxa', () => {
   it('en Radymed manda los informes estructurados tal cual, y no los PDF', () => {
     expect(partesDxa(RADYMED)).toEqual(
       [3, 4, 5].map(n => ({ tipo: 'dicom', seriesUID: SERIE, objectUID: `1.2.410.1.3.${n}` }))
+    );
+  });
+
+  it('con «NA» y con imágenes del barrido manda sólo los informes estructurados', () => {
+    expect(partesDxa(RADYMED_NA)).toEqual(
+      [6, 7].map(n => ({ tipo: 'dicom', seriesUID: SERIE, objectUID: `1.2.410.1.3.${n}` }))
     );
   });
 

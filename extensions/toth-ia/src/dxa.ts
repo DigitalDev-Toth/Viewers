@@ -17,6 +17,7 @@ export type InstanciaDxa = {
   SOPClassUID?: string;
   Modality?: string;
   StudyDescription?: string;
+  SeriesDescription?: string;
   PatientSex?: string;
   InstanceNumber?: number | string;
   url?: string;
@@ -51,16 +52,25 @@ const INFORMES_ESTRUCTURADOS = new Set([
   '1.2.840.10008.5.1.4.1.1.88.33',
 ]);
 const UID_RE = /^[0-9.]{1,64}$/;
-// csf rotula el estudio «bmd» y Radymed «DXA Examen». Las siglas, sólo como
-// palabra entera: «dxa» dentro de otra palabra no cuenta.
+// Cómo se reconoce el estudio: csf lo rotula «BMD»; el GE Lunar de Radymed, «DXA Examen», aunque en algunos
+// estudios el índice del centro trae «NA» (visto el 2026-11-23). Por eso se miran también las series, que ese equipo
+// llama «Informes DXA» (los PDF) e «Imágenes DXA» (las imágenes del barrido). Las siglas, sólo como palabra entera:
+// «dxa» dentro de otra palabra no cuenta.
 const DESCRIPCION_RE = /(^|[^a-z])(bmd|dxa|dexa)([^a-z]|$)|densitometr/i;
 
-/** ¿Esta instancia es de un estudio de densitometría? Por la modalidad o por cómo el equipo rotula el estudio. */
+/**
+ * ¿Esta instancia es de un estudio de densitometría? Por la modalidad, o por cómo el equipo rotula el estudio o la
+ * serie. Basta que una instancia del estudio lo diga (ver `index.tsx`).
+ */
 export function esDensitometria(instancia: InstanciaDxa | undefined): boolean {
   if (!instancia) {
     return false;
   }
-  return instancia.Modality === 'BMD' || DESCRIPCION_RE.test(instancia.StudyDescription ?? '');
+  return (
+    instancia.Modality === 'BMD' ||
+    DESCRIPCION_RE.test(instancia.StudyDescription ?? '') ||
+    DESCRIPCION_RE.test(instancia.SeriesDescription ?? '')
+  );
 }
 
 /**

@@ -16,6 +16,7 @@
  *                  telerradiografía de EEII (ia-pierna.mjs)
  *   /api/ia/columna, /api/ia/columna/correccion → lo mismo en una placa de
  *                  columna completa (ia-columna.mjs)
+ *   /api/ia/dxa → el borrador del informe de una densitometría (ia-dxa.mjs)
  *   /api/*       → relay (con el token), sólo con cookie válida
  *   /*           → dist/, con fallback a index.html para las rutas de la SPA
  *
@@ -39,6 +40,8 @@
  *   IA_PIERNA_TOKEN      su Bearer
  *   IA_COLUMNA_URL       ídem para /api/ia/columna (ver ia-columna.mjs)
  *   IA_COLUMNA_TOKEN     su Bearer
+ *   IA_DXA_URL           ídem para /api/ia/dxa (ver ia-dxa.mjs)
+ *   IA_DXA_TOKEN         su Bearer
  */
 
 import http from 'node:http';
@@ -72,6 +75,7 @@ import {
   parseCorreccionColumna,
   parsePedidoColumna,
 } from './ia-columna.mjs';
+import { configIaDxa, informarDxa, parsePedidoDxa } from './ia-dxa.mjs';
 import {
   configIaPierna,
   medirPierna,
@@ -328,6 +332,15 @@ async function medirIaColumna(res, params) {
   enviarJson(res, await medirColumna(pedido, opciones));
 }
 
+async function informarIaDxa(res, params) {
+  const { pedido, status, message } = parsePedidoDxa(params);
+  if (!pedido) {
+    denied(res, status, message);
+    return;
+  }
+  enviarJson(res, await informarDxa(pedido, { relayBase: RELAY.origin, relayToken: TOKEN, ...configIaDxa() }));
+}
+
 async function corregirIaColumna(req, res, params) {
   if (req.method !== 'POST') {
     denied(res, 405, 'sólo POST');
@@ -421,6 +434,9 @@ function handle(req, res) {
     }
     if (apiPath === '/ia/columna/correccion') {
       return corregirIaColumna(req, res, new URLSearchParams(search));
+    }
+    if (apiPath === '/ia/dxa') {
+      return informarIaDxa(res, new URLSearchParams(search));
     }
 
     proxyToRelay(req, res, apiPath, search);

@@ -5,7 +5,9 @@ una RX de pelvis pediátrica, como dos ángulos Cobb editables que el radiólogo
 revisa y corrige. Si mueve un punto, el ángulo se recalcula solo. En una
 telerradiografía de EEII (una placa al menos 1,8 veces más alta que ancha) el
 mismo botón mide la pierna o, si la placa es una columna completa de frente,
-el ángulo de Cobb: ver «Pierna completa» y «Columna completa» más abajo.
+el ángulo de Cobb: ver «Pierna completa» y «Columna completa» más abajo. En un
+estudio de densitometría ósea no mide: arma el borrador del informe (ver
+«Densitometría»).
 
 ## Cómo funciona
 
@@ -221,6 +223,49 @@ servidor del visor ──POST JPEG──▶ ia-columna (iaTunning/scripts/servic
 - En producción la columna viaja por `/ia/pierna` del relay con `ia=columna`
   (ver `toth/cloudbuild.yaml`): el relay desplegado aún no tiene `/ia/columna`.
 
+## Densitometría (DXA)
+
+```
+navegador ──/api/ia/dxa?client&studyUID&partes=<tipo>:<serie>:<objeto>,…[&sexo]──▶ servidor del visor (toth/ia-dxa.mjs)
+servidor del visor ──/wado de cada parte (JPEG a tamaño completo, o el objeto DICOM)──▶ relay ──▶ dicom-index
+servidor del visor ──POST con todas las partes juntas──▶ ia-dxa (iaTunning/scripts/servicio_dxa.py, sólo CPU)
+                   ◀── el borrador (texto y HTML con tablas), las notas para el radiólogo y, si no hay
+                       borrador, los motivos; o 422 si el estudio no trae nada de densitometría
+```
+
+- Aquí no hay modelo que mire imágenes ni modelo de lenguaje: el servicio lee
+  lo que mandó el densitómetro, aplica en código las reglas de ISCD 2023 y los
+  criterios del centro, y redacta con una plantilla fija. Las cifras son las
+  del equipo. Es un **borrador**: el radiólogo revisa las imágenes, corrige y
+  firma. Detalle y validación en iaTunning/docs/densitometria/investigacion.md.
+- `medirIA` mira primero el **estudio** del cuadro activo, no la imagen
+  (`instanciasDelEstudioActivo`): si es una densitometría (`esDensitometria`:
+  modalidad BMD, o el estudio rotulado «bmd», «DXA…» o «densitometría»), va a
+  `informarDxa`. Así funciona también con un PDF abierto.
+- **Qué se lee** depende del equipo (`partesDxa`):
+  - *csf* guarda la página de resultados como capturas secundarias: van como
+    `jpeg` y el servicio las lee con OCR local. El JPEG es el de /wado a tamaño
+    completo (calidad 85); con él el lector da lo mismo que con el DICOM.
+  - *Radymed* (GE Lunar) manda informes estructurados (DICOM SR) y las páginas
+    en PDF: van los SR tal cual (`dicom`) y no hay OCR. La marca, el modelo y
+    la versión del equipo salen de su cabecera.
+- Todas las partes viajan en **una** petición (el borrador necesita columna y
+  caderas a la vez) y en un solo parámetro, porque la compuerta de /api rechaza
+  las claves repetidas. Por el túnel del relay caben 3 MB; un estudio de csf
+  pesa 0,7–1,5 MB.
+- El resultado se muestra en un cuadro que flota a la derecha y se puede
+  arrastrar (`CuadroBorradorDxa`), para leerlo junto a las páginas: las notas
+  para el radiólogo (vértebras que se apartan de sus vecinas, estado
+  menopáusico supuesto, equipo sin identificar) van aparte del informe, y
+  «Copiar informe» lo deja en el portapapeles con sus tablas (HTML) y como
+  texto, para pegarlo en el RIS. El HTML sólo va al portapapeles: en el visor
+  se muestra el texto.
+- Si el servicio no puede leer el estudio con certeza (una fila incompleta,
+  cifras que no calzan entre sí, antebrazo, un menor de 20 años), no hay
+  borrador: el cuadro dice los motivos y lo resuelve una persona.
+- No hay correcciones que mandar: el informe se edita en el RIS. El servicio
+  anota de cada pedido el centro, el estudio y el estado, sin cifras ni texto.
+
 ## Probar en local
 
 ```bash
@@ -243,6 +288,11 @@ públicas: sirve una dibujada por programa (`columna-*.jpg`), que el modelo reco
 `indice-columna`, `columna-prueba` y `proxy-columna-local` de `iaTunning/.claude/launch.json` arman ese entorno
 (2026-11-19).
 
+Para la densitometría hay estudios ficticios de los dos tipos (páginas como las de csf; SR y PDF como los de
+Radymed): `iaTunning/scripts/mac/dxa_prueba_local.sh` levanta el índice de juguete, el servicio y este proxy, y su
+docstring y el de `indice_dxa.py` traen las direcciones (entradas `dxa-prueba-servicios` y `ohif-toth-dxa` de
+`iaTunning/.claude/launch.json`, 2026-11-23).
+
 Tests: `node --test toth/*.test.mjs` y `npx jest` en esta carpeta (`cobb.test.ts` carga Cornerstone).
 
 ## En producción
@@ -258,3 +308,9 @@ Tests: `node --test toth/*.test.mjs` y `npx jest` en esta carpeta (`cobb.test.ts
    `IA_CADERAS_TOKEN` desde Secret Manager; ídem `IA_PIERNA_URL` e
    `IA_PIERNA_TOKEN`, e `IA_COLUMNA_URL` e `IA_COLUMNA_TOKEN`. Sin ellas el botón avisa que la medición no está
    configurada.
+4. **Densitometría: sin desplegar** (2026-11-23). Lo que falta, en orden: (a) el servicio `ia-dxa` (puerto 8097,
+   `iaTunning/servicios/ia-dxa.service`) donde estén los demás; (b) que el conector lo alcance: `/ia/dxa` en
+   `UPSTREAM_RUTAS` y, mientras el relay desplegado no tenga esa ruta, el alias `("/ia/pierna", "dxa")` en
+   `conector_relay.py`, como la columna; (c) en `cloudbuild.yaml`,
+   `IA_DXA_URL=$_RELAY_BASE/ia/pierna?client=$_IA_NODO&ia=dxa` e `IA_DXA_TOKEN` desde Secret Manager. Sin
+   `IA_DXA_URL` el botón responde, en una densitometría, que el informe no está disponible.

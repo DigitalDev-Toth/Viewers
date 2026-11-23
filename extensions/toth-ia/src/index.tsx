@@ -4,7 +4,9 @@
  * eje, el mLDFA y el MPTA de cada pierna en una telerradiografía de EEII; o el
  * Cobb de una columna completa. Una placa alta (`esTelerradiografia`) es una
  * pierna o una columna, y eso lo decide el modelo de columna al mirarla
- * (`medirAlta`); lo demás va a caderas.
+ * (`medirAlta`); lo demás va a caderas. En un estudio de densitometría ósea no
+ * mide: arma el borrador del informe con lo que mandó el densitómetro
+ * (`informarDxa`).
  *
  * Extensión aparte de las otras toth-* porque depende de un servicio externo
  * (el modelo en el Supermicro) y se puede apagar sacándola de la config sin
@@ -15,8 +17,10 @@ import { metaData } from '@cornerstonejs/core';
 import { ToolbarService } from '@ohif/core';
 
 import { escucharCorrecciones } from './correcciones';
+import { esDensitometria } from './dxa';
 import { escucharHilgenreiner } from './hilgenreiner';
 import { id } from './id.js';
+import { informarDxa, instanciasDelEstudioActivo } from './informarDxa';
 import { medirAlta } from './medirColumna';
 import { medirIndiceAcetabular } from './medirIndiceAcetabular';
 import { medirPierna } from './medirPierna';
@@ -32,15 +36,22 @@ const medirButton = {
     icon: 'tool-angle',
     label: 'Medir IA',
     tooltip:
-      'Medir con IA: índice acetabular en una RX de pelvis, eje, mLDFA y MPTA en una telerradiografía de EEII, o Cobb en una columna completa (Mayús + M)',
+      'Medir con IA: índice acetabular en una RX de pelvis, eje, mLDFA y MPTA en una telerradiografía de EEII, Cobb en una columna completa, o el borrador del informe en una densitometría (Mayús + M)',
     commands: 'medirIA',
     evaluate: 'evaluate.action',
   },
 };
 
-/** Columna o pierna si la imagen del cuadro activo es una placa alta; si no, caderas. */
+/**
+ * El borrador del informe si el estudio del cuadro activo es una densitometría (se mira el estudio y no la imagen:
+ * puede estar abierto un PDF); columna o pierna si la imagen es una placa alta; si no, caderas.
+ */
 function medirIA({ servicesManager }) {
   const { viewportGridService, cornerstoneViewportService } = servicesManager.services;
+  const instancias = instanciasDelEstudioActivo(servicesManager);
+  if (instancias.some(esDensitometria)) {
+    return informarDxa({ servicesManager, instancias });
+  }
   const viewport = cornerstoneViewportService.getCornerstoneViewport(
     viewportGridService.getActiveViewportId()
   );
@@ -84,6 +95,9 @@ const tothIaExtension = {
       },
       medirColumna: {
         commandFn: () => medirAlta({ servicesManager }),
+      },
+      informarDxa: {
+        commandFn: () => informarDxa({ servicesManager }),
       },
     },
     defaultContext: 'DEFAULT',

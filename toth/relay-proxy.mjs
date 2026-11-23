@@ -41,6 +41,10 @@
  * Y en una placa de columna completa (/ia/columna, ver ia-columna.mjs):
  *
  *   IA_COLUMNA_URL=http://127.0.0.1:8094/ia/columna (el servicio en el Mac; desde 127.0.0.1 no pide clave)
+ *
+ * Y en una densitometría (/ia/dxa, ver ia-dxa.mjs):
+ *
+ *   IA_DXA_URL=http://127.0.0.1:8097/ia/dxa (ídem)
  */
 
 import crypto from 'node:crypto';
@@ -63,6 +67,7 @@ import {
   parseCorreccionColumna,
   parsePedidoColumna,
 } from './ia-columna.mjs';
+import { configIaDxa, informarDxa, parsePedidoDxa } from './ia-dxa.mjs';
 import {
   configIaPierna,
   medirPierna,
@@ -117,6 +122,7 @@ const ALLOWED = [
   /^\/ia\/pierna\/correccion$/,
   /^\/ia\/columna$/,
   /^\/ia\/columna\/correccion$/,
+  /^\/ia\/dxa$/,
 ];
 
 if (!TOKEN && RELAY.protocol === 'https:') {
@@ -213,6 +219,19 @@ const server = http.createServer((req, res) => {
       fetchImpl: fetchWado,
       ...configIaColumna(),
     }).then(r => enviarJson(res, r, cors));
+    return;
+  }
+
+  if (pathname === '/ia/dxa') {
+    const { pedido, status, message } = parsePedidoDxa(params);
+    const cors = { 'Access-Control-Allow-Origin': ORIGIN };
+    if (!pedido) {
+      enviarJson(res, { status, body: { ok: false, motivo: message } }, cors);
+      return;
+    }
+    informarDxa(pedido, { relayBase: RELAY.origin, relayToken: TOKEN, ...configIaDxa() }).then(r =>
+      enviarJson(res, r, cors)
+    );
     return;
   }
 

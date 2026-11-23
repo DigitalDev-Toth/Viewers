@@ -22,7 +22,9 @@
  * juntas porque el borrador necesita el estudio entero (columna y caderas) y
  * así el texto leído de una página, que trae el nombre del paciente, no sale
  * del servicio. Por el túnel del relay una petición admite 3 MB; un estudio de
- * csf pesa 0,7–1,5 MB en JPEG y los SR de Radymed, alrededor de 1 MB.
+ * csf pesa 0,7–1,5 MB en JPEG. Cada SR del GE Lunar pesa 1,17 MB, casi todo un
+ * bloque privado con los datos crudos del barrido que el servicio no lee: se
+ * quita antes de mandarlo (ver `sinDatosCrudos`) y el SR queda en unos 3 kB.
  *
  * `sexo` es el de los metadatos del visor: el servicio lo cruza con lo que lee
  * de la página.
@@ -119,6 +121,149 @@ export function urlServicioDxa(base, pedido, tamanos) {
 
 const falla = (status, motivo) => ({ status, body: { ok: false, motivo } });
 
+/**
+ * Elementos privados de primer nivel más grandes que esto no viajan al
+ * servicio. El GE Lunar de Radymed guarda en (7003,1002) «GEMS_LUNAR_RAW» los
+ * datos crudos del barrido: 1,16 MB por SR, y con tres barridos el estudio no
+ * cabía en una petición del túnel (visto el 2026-11-23). El servicio lee el XML
+ * de ImageComments (0020,4000), el árbol del SR y la cabecera, todos públicos.
+ */
+export const UMBRAL_PRIVADO = 64 * 1024;
+const VR_LARGO_4 = new Set([
+  'OB',
+  'OD',
+  'OF',
+  'OL',
+  'OV',
+  'OW',
+  'SQ',
+  'SV',
+  'UC',
+  'UN',
+  'UR',
+  'UT',
+  'UV',
+]);
+const INDEFINIDO = 0xffffffff;
+const IMPLICITA = '1.2.840.10008.1.2';
+const EXPLICITA = '1.2.840.10008.1.2.1';
+
+class DicomIlegible extends Error {}
+
+function etiquetaEn(b, pos) {
+  if (pos + 8 > b.length) {
+    throw new DicomIlegible('se acabó el objeto');
+  }
+  return [b.readUInt16LE(pos), b.readUInt16LE(pos + 2)];
+}
+
+/** Un elemento en `pos`: dónde empieza su valor y dónde termina. */
+function leerElemento(b, pos, explicita) {
+  const [grupo] = etiquetaEn(b, pos);
+  let cabecera = 8;
+  let largo;
+  let anidadaExplicita = explicita;
+  if (grupo !== 0xfffe && explicita) {
+    const vr = b.toString('latin1', pos + 4, pos + 6);
+    if (!/^[A-Z]{2}$/.test(vr)) {
+      throw new DicomIlegible('VR inválida');
+    }
+    if (VR_LARGO_4.has(vr)) {
+      if (pos + 12 > b.length) {
+        throw new DicomIlegible('se acabó el objeto');
+      }
+      cabecera = 12;
+      largo = b.readUInt32LE(pos + 8);
+      // Un UN de largo indefinido es una secuencia codificada en implícita (PS3.5 §6.2.2).
+      anidadaExplicita = vr !== 'UN';
+    } else {
+      largo = b.readUInt16LE(pos + 6);
+    }
+  } else {
+    largo = b.readUInt32LE(pos + 4);
+  }
+  const valor = pos + cabecera;
+  const fin = largo === INDEFINIDO ? finSecuencia(b, valor, anidadaExplicita) : valor + largo;
+  if (fin > b.length) {
+    throw new DicomIlegible('un elemento pasa del final');
+  }
+  return { valor, fin };
+}
+
+/** Dónde termina una secuencia de largo indefinido que empieza en `pos`. */
+function finSecuencia(b, pos, explicita) {
+  for (;;) {
+    const [grupo, elemento] = etiquetaEn(b, pos);
+    const largo = b.readUInt32LE(pos + 4);
+    if (grupo === 0xfffe && elemento === 0xe0dd) {
+      return pos + 8;
+    }
+    if (grupo !== 0xfffe || elemento !== 0xe000) {
+      throw new DicomIlegible('se esperaba un ítem');
+    }
+    if (largo !== INDEFINIDO) {
+      pos += 8 + largo;
+      continue;
+    }
+    pos += 8;
+    for (;;) {
+      const [g, e] = etiquetaEn(b, pos);
+      if (g === 0xfffe && e === 0xe00d) {
+        pos += 8;
+        break;
+      }
+      pos = leerElemento(b, pos, explicita).fin;
+    }
+  }
+}
+
+/**
+ * El objeto DICOM sin sus elementos privados de primer nivel de más de
+ * `umbral` bytes; lo demás, byte a byte igual. Lo que no sea DICOM Part 10 en
+ * Little Endian (implícita o explícita), o no se pueda recorrer, sale tal cual:
+ * el servicio decide qué hacer con eso.
+ */
+export function sinDatosCrudos(datos, umbral = UMBRAL_PRIVADO) {
+  if (datos.length < 140 || datos.toString('latin1', 128, 132) !== 'DICM') {
+    return datos;
+  }
+  try {
+    let pos = 132;
+    let sintaxis = '';
+    while (pos + 8 <= datos.length && datos.readUInt16LE(pos) === 0x0002) {
+      const e = leerElemento(datos, pos, true);
+      if (datos.readUInt16LE(pos + 2) === 0x0010) {
+        sintaxis = datos.toString('latin1', e.valor, e.fin).replace(/[\0 ]+$/, '');
+      }
+      pos = e.fin;
+    }
+    if (sintaxis !== IMPLICITA && sintaxis !== EXPLICITA) {
+      return datos;
+    }
+    const trozos = [];
+    let desde = 0;
+    while (pos + 8 <= datos.length) {
+      const grupo = datos.readUInt16LE(pos);
+      const { fin } = leerElemento(datos, pos, sintaxis === EXPLICITA);
+      if (grupo % 2 === 1 && fin - pos > umbral) {
+        trozos.push(datos.subarray(desde, pos));
+        desde = fin;
+      }
+      pos = fin;
+    }
+    if (!trozos.length) {
+      return datos;
+    }
+    trozos.push(datos.subarray(desde));
+    return Buffer.concat(trozos);
+  } catch (err) {
+    if (err instanceof DicomIlegible || err instanceof RangeError) {
+      return datos;
+    }
+    throw err;
+  }
+}
+
 /** Baja una parte del relay: `{ datos }` o `{ status, body }` si falló. */
 async function bajarParte(pedido, parte, { relayBase, relayToken, fetchImpl, timeoutMs }) {
   try {
@@ -135,7 +280,8 @@ async function bajarParte(pedido, parte, { relayBase, relayToken, fetchImpl, tim
     if (!r.ok || !esperado) {
       return falla(502, `el relay respondió ${r.status} al pedir el estudio`);
     }
-    return { datos: Buffer.from(await r.arrayBuffer()) };
+    const datos = Buffer.from(await r.arrayBuffer());
+    return { datos: parte.tipo === 'dicom' ? sinDatosCrudos(datos) : datos };
   } catch (err) {
     return falla(err?.name === 'TimeoutError' ? 504 : 502, 'relay inalcanzable');
   }
@@ -169,14 +315,12 @@ export async function informarDxa(
     return fallida;
   }
   const partes = bajadas.map(b => b.datos);
+  if (partes.some(p => p.length === 0)) {
+    return falla(502, 'el centro entregó una parte vacía');
+  }
   const total = partes.reduce((n, p) => n + p.length, 0);
-  if (partes.some(p => p.length === 0) || total > Math.min(maxBytesRelay, MAX_BYTES)) {
-    return falla(
-      502,
-      total
-        ? 'el estudio es demasiado grande para leerlo de una vez'
-        : 'el centro entregó una parte vacía'
-    );
+  if (total > Math.min(maxBytesRelay, MAX_BYTES)) {
+    return falla(502, 'el estudio es demasiado grande para leerlo de una vez');
   }
 
   try {

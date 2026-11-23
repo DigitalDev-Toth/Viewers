@@ -250,12 +250,16 @@ servidor del visor ──POST con todas las partes juntas──▶ ia-dxa (iaTun
     `jpeg` y el servicio las lee con OCR local. El JPEG es el de /wado a tamaño
     completo (calidad 85); con él el lector da lo mismo que con el DICOM.
   - *Radymed* (GE Lunar) manda informes estructurados (DICOM SR) y las páginas
-    en PDF: van los SR tal cual (`dicom`) y no hay OCR. La marca, el modelo y
-    la versión del equipo salen de su cabecera.
+    en PDF: van los SR (`dicom`) y no hay OCR. La marca, el modelo y la
+    versión del equipo salen de su cabecera. Trae un SR por barrido (columna,
+    caderas) y otro con su FRAX, que el borrador aún no usa (queda en una nota).
 - Todas las partes viajan en **una** petición (el borrador necesita columna y
   caderas a la vez) y en un solo parámetro, porque la compuerta de /api rechaza
   las claves repetidas. Por el túnel del relay caben 3 MB; un estudio de csf
-  pesa 0,7–1,5 MB.
+  pesa 0,7–1,5 MB. Cada SR del GE Lunar pesa 1,17 MB, casi todo el bloque
+  privado `GEMS_LUNAR_RAW` (7003,1002) con los datos crudos del barrido: el
+  servidor del visor quita los elementos privados de más de 64 kB antes de
+  mandarlo y el SR queda en 4–11 kB (`sinDatosCrudos` en `toth/ia-dxa.mjs`).
 - El resultado se muestra en un cuadro que flota a la derecha y se puede
   arrastrar (`CuadroBorradorDxa`), para leerlo junto a las páginas: las notas
   para el radiólogo (vértebras que se apartan de sus vecinas, estado

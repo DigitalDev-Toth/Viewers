@@ -13,9 +13,11 @@ import assert from 'node:assert/strict';
 import { authorizeApiRequest } from './api-gate.mjs';
 import {
   MAX_PARTES,
+  UMBRAL_PRIVADO,
   configIaDxa,
   informarDxa,
   parsePedidoDxa,
+  sinDatosCrudos,
   urlServicioDxa,
   wadoParte,
 } from './ia-dxa.mjs';
@@ -172,7 +174,7 @@ test('pide cada página a tamaño completo y las manda juntas, con los cortes en
   assert.deepEqual(ia.opciones.body, Buffer.concat([JPEG_1, JPEG_2]));
 });
 
-test('los objetos SR se bajan tal cual y van como application/dicom', async () => {
+test('los objetos SR se piden y se mandan como application/dicom', async () => {
   const { fetchImpl, llamadas } = dobleFetch();
   const r = await informarDxa(
     pedidoDe({ ...valido, client: 'radymed', partes: partes('dicom'), sexo: '' }),
@@ -185,6 +187,145 @@ test('los objetos SR se bajan tal cual y van como application/dicom', async () =
   assert.equal(ia.url.searchParams.get('partes'), `dicom:${JPEG_1.length},dicom:${JPEG_2.length}`);
   assert.equal(ia.url.searchParams.get('centro'), 'radymed');
   assert.equal(ia.url.searchParams.has('sexo'), false);
+});
+
+// ── los SR del GE Lunar, sin los datos crudos del barrido ──────────────────
+
+const IMPLICITA = '1.2.840.10008.1.2';
+const EXPLICITA = '1.2.840.10008.1.2.1';
+const VR4 = new Set(['OB', 'OW', 'SQ', 'UN', 'UT']);
+const par = s => Buffer.from(s.length % 2 ? `${s} ` : s, 'latin1');
+const uid = s => Buffer.from(s.length % 2 ? `${s}\0` : s, 'latin1');
+
+function etiqueta(grupo, elemento) {
+  const b = Buffer.alloc(4);
+  b.writeUInt16LE(grupo, 0);
+  b.writeUInt16LE(elemento, 2);
+  return b;
+}
+
+/** Un elemento de largo definido, en la sintaxis pedida. */
+function el(grupo, elemento, vr, valor, explicita) {
+  if (!explicita) {
+    const largo = Buffer.alloc(4);
+    largo.writeUInt32LE(valor.length);
+    return Buffer.concat([etiqueta(grupo, elemento), largo, valor]);
+  }
+  if (VR4.has(vr)) {
+    const largo = Buffer.alloc(8);
+    largo.write(vr, 0, 'latin1');
+    largo.writeUInt32LE(valor.length, 4);
+    return Buffer.concat([etiqueta(grupo, elemento), largo, valor]);
+  }
+  const largo = Buffer.alloc(4);
+  largo.write(vr, 0, 'latin1');
+  largo.writeUInt16LE(valor.length, 2);
+  return Buffer.concat([etiqueta(grupo, elemento), largo, valor]);
+}
+
+const indefinido = Buffer.from([0xff, 0xff, 0xff, 0xff]);
+const delimitador = elemento => Buffer.concat([etiqueta(0xfffe, elemento), Buffer.alloc(4)]);
+
+/** Una secuencia de largo indefinido con ítems de largo indefinido, como las del árbol de un SR. */
+function secuencia(grupo, elemento, items, explicita) {
+  const cabecera = explicita
+    ? Buffer.concat([etiqueta(grupo, elemento), Buffer.from('SQ\0\0', 'latin1'), indefinido])
+    : Buffer.concat([etiqueta(grupo, elemento), indefinido]);
+  const cuerpo = items.map(item =>
+    Buffer.concat([etiqueta(0xfffe, 0xe000), indefinido, ...item, delimitador(0xe00d)])
+  );
+  return Buffer.concat([cabecera, ...cuerpo, delimitador(0xe0dd)]);
+}
+
+/** Un archivo Part 10: preámbulo, «DICM», el grupo 0002 (siempre explícito) y el resto. */
+function parte10(sintaxis, elementos) {
+  const meta = Buffer.concat([
+    el(0x0002, 0x0001, 'OB', Buffer.from([0, 1]), true),
+    el(0x0002, 0x0010, 'UI', uid(sintaxis), true),
+  ]);
+  const largoMeta = Buffer.alloc(4);
+  largoMeta.writeUInt32LE(meta.length);
+  return Buffer.concat([
+    Buffer.alloc(128),
+    Buffer.from('DICM', 'latin1'),
+    el(0x0002, 0x0000, 'UL', largoMeta, true),
+    meta,
+    ...elementos,
+  ]);
+}
+
+/** Un SR como el del GE Lunar, con o sin el bloque de datos crudos. */
+function srLunar(sintaxis, { crudos = true, tamano = 1_160_566 } = {}) {
+  const x = sintaxis === EXPLICITA;
+  const anidada = secuencia(0x0040, 0xa730, [[el(0x0040, 0xa160, 'UT', par('-1.2'), x)]], x);
+  return parte10(sintaxis, [
+    el(0x0008, 0x0016, 'UI', uid('1.2.840.10008.5.1.4.1.1.88.22'), x),
+    el(0x0008, 0x0070, 'LO', par('GE Healthcare'), x),
+    el(0x0020, 0x4000, 'UT', par('<DXA_RESULTS><SCAN type="AP Spine"/></DXA_RESULTS>'), x),
+    secuencia(0x0040, 0xa730, [[el(0x0040, 0xa010, 'CS', par('CONTAINS'), x), anidada]], x),
+    el(0x7003, 0x0010, 'LO', par('GEMS_LUNAR_RAW'), x),
+    el(0x7003, 0x1001, 'UT', par('versión del barrido'), x),
+    ...(crudos ? [el(0x7003, 0x1002, 'OB', Buffer.alloc(tamano, 7), x)] : []),
+  ]);
+}
+
+test('a un SR del GE Lunar se le quita solo el bloque de datos crudos, en implícita y en explícita', () => {
+  for (const sintaxis of [IMPLICITA, EXPLICITA]) {
+    const sr = srLunar(sintaxis);
+    const liviano = sinDatosCrudos(sr);
+    assert.deepEqual(liviano, srLunar(sintaxis, { crudos: false }), sintaxis);
+    assert.ok(liviano.length < 1000, `${sintaxis}: ${liviano.length} bytes`);
+  }
+});
+
+test('lo privado chico, lo público grande y lo que no se puede recorrer pasan tal cual', () => {
+  const chico = srLunar(IMPLICITA, { tamano: UMBRAL_PRIVADO - 100 });
+  assert.equal(sinDatosCrudos(chico), chico);
+  const publicoGrande = parte10(IMPLICITA, [
+    el(0x0020, 0x4000, 'UT', Buffer.alloc(200_000, 32), false),
+  ]);
+  assert.equal(sinDatosCrudos(publicoGrande), publicoGrande);
+  assert.equal(sinDatosCrudos(JPEG_1), JPEG_1);
+  const comprimida = parte10('1.2.840.10008.1.2.1.99', [
+    el(0x7003, 0x1002, 'OB', Buffer.alloc(100_000), true),
+  ]);
+  assert.equal(sinDatosCrudos(comprimida), comprimida);
+  const sr = srLunar(EXPLICITA);
+  const cortado = sr.subarray(0, sr.length - 10);
+  assert.equal(sinDatosCrudos(cortado), cortado);
+  const sinCierre = parte10(IMPLICITA, [
+    Buffer.concat([etiqueta(0x0040, 0xa730), indefinido, etiqueta(0xfffe, 0xe000), indefinido]),
+  ]);
+  assert.equal(sinDatosCrudos(sinCierre), sinCierre);
+});
+
+test('tres SR de 1,17 MB caben en una petición del relay: viajan sin los datos crudos', async () => {
+  const objetos = ['1.2.3.1', '1.2.3.2', '1.2.3.3'];
+  const d = dobleFetch({ wado: () => respuesta(200, srLunar(IMPLICITA), 'application/dicom') });
+  const r = await informarDxa(
+    pedidoDe({ client: 'radymed', studyUID: ESTUDIO, partes: partes('dicom', objetos) }),
+    opciones(d)
+  );
+  assert.equal(r.status, 200);
+  const ia = d.llamadas.at(-1);
+  const liviano = srLunar(IMPLICITA, { crudos: false });
+  assert.deepEqual(ia.opciones.body, Buffer.concat([liviano, liviano, liviano]));
+  assert.equal(
+    ia.url.searchParams.get('partes'),
+    objetos.map(() => `dicom:${liviano.length}`).join(',')
+  );
+});
+
+test('las páginas JPEG no se tocan aunque pesen', async () => {
+  const grande = Buffer.concat([
+    Buffer.from([0xff, 0xd8]),
+    Buffer.alloc(200_000, 1),
+    Buffer.from([0xff, 0xd9]),
+  ]);
+  const d = dobleFetch({ wado: () => respuesta(200, grande, 'image/jpeg') });
+  const r = await informarDxa(pedidoDe(valido), opciones(d));
+  assert.equal(r.status, 200);
+  assert.deepEqual(d.llamadas.at(-1).opciones.body, Buffer.concat([grande, grande]));
 });
 
 test('las URL no dejan pasar nada que cambie de ruta', () => {
@@ -237,7 +378,7 @@ test('lo que falla en el camino no llega al servicio', async () => {
         'image/jpeg'
       ),
     502,
-    /demasiado grande|parte vacía/
+    /parte vacía/
   );
   await sinIa(
     () => {

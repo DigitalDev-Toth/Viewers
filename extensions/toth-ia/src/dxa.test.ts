@@ -283,6 +283,49 @@ describe('borradorDxa', () => {
     });
   });
 
+  it('trae las alertas por categoría y los datos con su estado (servicio versión 3)', () => {
+    const b = borradorDxa({
+      ...RESPUESTA,
+      version_reglas: '3.0',
+      alertas: [
+        {
+          codigo: 'A11',
+          categoria: 'inferido',
+          impide: true,
+          texto: 'Región de columna inferida.',
+        },
+        { codigo: 'A05', categoria: 'inferido', impide: false, texto: 'Se asume posmenopausia.' },
+        { codigo: 'X', categoria: 'otra cosa', impide: true, texto: 'categoría desconocida' },
+        { codigo: 'A16', categoria: 'contradictorio', impide: 'sí', texto: 'Equipo distinto.' },
+        { codigo: 'A01', categoria: 'validacion', impide: true, texto: '' },
+        null,
+      ],
+      datos: [
+        { campo: 'Edad', valor: '73 años', estado: 'confirmado' },
+        { campo: 'Equipo', valor: 'sin confirmar', estado: 'faltante' },
+        { campo: 'Algo', valor: 3, estado: 'confirmado' },
+        { campo: 'Otro', valor: 'x', estado: 'quizás' },
+      ],
+    });
+    expect(b.alertas).toEqual([
+      { codigo: 'A11', categoria: 'inferido', impide: true, texto: 'Región de columna inferida.' },
+      { codigo: 'A05', categoria: 'inferido', impide: false, texto: 'Se asume posmenopausia.' },
+      { codigo: 'A16', categoria: 'contradictorio', impide: false, texto: 'Equipo distinto.' },
+    ]);
+    expect(b.datos).toEqual([
+      { campo: 'Edad', valor: '73 años', estado: 'confirmado' },
+      { campo: 'Equipo', valor: 'sin confirmar', estado: 'faltante' },
+    ]);
+  });
+
+  it('con un servicio anterior (sin alertas) las notas pasan como notas que no impiden nada', () => {
+    const b = borradorDxa(RESPUESTA);
+    expect(b.alertas).toEqual([
+      { codigo: null, categoria: 'nota', impide: false, texto: RESPUESTA.notas[0] },
+    ]);
+    expect(b.datos).toEqual([]);
+  });
+
   it('rechaza lo que no tiene la forma de un borrador', () => {
     expect(borradorDxa(null)).toBeNull();
     expect(borradorDxa({ ok: false, motivo: 'x' })).toBeNull();

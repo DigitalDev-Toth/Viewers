@@ -31,6 +31,22 @@ export type EscenarioDxa = {
   clasificacion: string;
 };
 
+/**
+ * Categorías de las alertas que pidió Emilio (2026-11-23): datos inferidos provisionalmente, faltantes,
+ * contradictorios y hallazgos que requieren validación médica; «nota» es lo demás. `impide`: mientras no se
+ * revise, el preinforme no se puede dar por definitivo (el cuadro no deja copiarlo).
+ */
+export type CategoriaAlerta = 'contradictorio' | 'faltante' | 'inferido' | 'validacion' | 'nota';
+export type AlertaDxa = {
+  codigo: string | null;
+  categoria: CategoriaAlerta;
+  impide: boolean;
+  texto: string;
+};
+export type EstadoDato = 'confirmado' | 'inferido' | 'faltante' | 'contradictorio';
+/** Lo que el preinforme da por sabido (sexo, edad, estado menopáusico, equipo…) y con qué certeza. */
+export type DatoDxa = { campo: string; valor: string; estado: EstadoDato };
+
 /** Lo que el cuadro del borrador necesita, ya validado. */
 export type BorradorDxa = {
   estado: 'borrador' | 'revision';
@@ -38,10 +54,44 @@ export type BorradorDxa = {
   informeHtml: string;
   notas: string[];
   motivos: string[];
+  alertas: AlertaDxa[];
+  datos: DatoDxa[];
   alternativas: Array<{ criterio: string; region: string; valor: string }>;
   dosEscenarios: boolean;
   versionReglas: string;
 };
+
+const CATEGORIAS = new Set<CategoriaAlerta>([
+  'contradictorio',
+  'faltante',
+  'inferido',
+  'validacion',
+  'nota',
+]);
+const ESTADOS = new Set<EstadoDato>(['confirmado', 'inferido', 'faltante', 'contradictorio']);
+
+/** Las alertas de la respuesta; un servicio anterior solo manda `notas`, que pasan como notas sin categoría. */
+function alertasDe(cuerpo: any, notas: string[]): AlertaDxa[] {
+  if (!Array.isArray(cuerpo.alertas)) {
+    return notas.map(texto => ({ codigo: null, categoria: 'nota', impide: false, texto }));
+  }
+  return cuerpo.alertas
+    .filter(a => a && typeof a.texto === 'string' && a.texto.trim() && CATEGORIAS.has(a.categoria))
+    .map(a => ({
+      codigo: typeof a.codigo === 'string' ? a.codigo : null,
+      categoria: a.categoria,
+      impide: a.impide === true,
+      texto: a.texto,
+    }));
+}
+
+function datosDe(cuerpo: any): DatoDxa[] {
+  return (Array.isArray(cuerpo.datos) ? cuerpo.datos : [])
+    .filter(
+      d => d && typeof d.campo === 'string' && typeof d.valor === 'string' && ESTADOS.has(d.estado)
+    )
+    .map(d => ({ campo: d.campo, valor: d.valor, estado: d.estado }));
+}
 
 export const MAX_PARTES = 8; // como toth/ia-dxa.mjs
 const CAPTURA_SECUNDARIA = '1.2.840.10008.5.1.4.1.1.7';
@@ -167,12 +217,15 @@ export function borradorDxa(cuerpo: any): BorradorDxa | null {
       }
     }
   }
+  const notas = textos(cuerpo.notas);
   return {
     estado: cuerpo.estado,
     informe: conTexto ? cuerpo.informe : '',
     informeHtml: typeof cuerpo.informe_html === 'string' ? cuerpo.informe_html : '',
-    notas: textos(cuerpo.notas),
+    notas,
     motivos: textos(cuerpo.motivos),
+    alertas: alertasDe(cuerpo, notas),
+    datos: datosDe(cuerpo),
     alternativas,
     dosEscenarios: Array.isArray(cuerpo.escenarios) && cuerpo.escenarios.length === 2,
     versionReglas: typeof cuerpo.version_reglas === 'string' ? cuerpo.version_reglas : '',

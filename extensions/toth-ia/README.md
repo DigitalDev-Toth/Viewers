@@ -261,15 +261,24 @@ servidor del visor ──POST con todas las partes juntas──▶ ia-dxa (iaTun
   servidor del visor quita los elementos privados de más de 64 kB antes de
   mandarlo y el SR queda en 4–11 kB (`sinDatosCrudos` en `toth/ia-dxa.mjs`).
 - El resultado se muestra en un cuadro que flota a la derecha y se puede
-  arrastrar (`CuadroBorradorDxa`), para leerlo junto a las páginas: las notas
-  para el radiólogo (vértebras que se apartan de sus vecinas, estado
-  menopáusico supuesto, equipo sin identificar) van aparte del informe, y
-  «Copiar informe» lo deja en el portapapeles con sus tablas (HTML) y como
-  texto, para pegarlo en el RIS. El HTML sólo va al portapapeles: en el visor
-  se muestra el texto.
-- Si el servicio no puede leer el estudio con certeza (una fila incompleta,
-  cifras que no calzan entre sí, antebrazo, un menor de 20 años), no hay
-  borrador: el cuadro dice los motivos y lo resuelve una persona.
+  arrastrar (`CuadroBorradorDxa`), para leerlo junto a las páginas. Desde el
+  servicio versión 3 (criterios de Emilio del 2026-11-23) trae:
+  - **Datos** que el preinforme da por sabidos (sexo, edad, estado
+    menopáusico, puntaje para el diagnóstico, región de columna, equipo, FRAX)
+    con su estado: confirmado, inferido, faltante o contradictorio.
+  - **Alertas** fuera del informe, agrupadas: datos contradictorios,
+    faltantes, inferidos (provisionales), que requieren validación médica, y
+    notas. Las que pueden cambiar el diagnóstico o dejan un «[COMPLETAR]» en el
+    texto **impiden darlo por definitivo**: cada una tiene una casilla y
+    «Copiar informe» queda bloqueado hasta marcarlas todas.
+  - «Copiar informe» deja el texto en el portapapeles con sus tablas (HTML) y
+    como texto, para pegarlo en el RIS. El HTML sólo va al portapapeles: en el
+    visor se muestra el texto. Con un servicio anterior (solo `notas`) el
+    cuadro las muestra como notas, sin casillas.
+- Si al estudio le faltan datos, el preinforme se genera igual con lo que haya
+  (una sola región, antebrazo por completar…). No hay borrador cuando lo leído
+  se contradice o no se lee, sin sexo o edad, en menores de 20 años o sin
+  ninguna región válida: el cuadro dice los motivos y lo resuelve una persona.
 - No hay correcciones que mandar: el informe se edita en el RIS. El servicio
   anota de cada pedido el centro, el estudio y el estado, sin cifras ni texto.
 

@@ -17,6 +17,8 @@
  *   /api/ia/columna, /api/ia/columna/correccion → lo mismo en una placa de
  *                  columna completa (ia-columna.mjs)
  *   /api/ia/dxa → el borrador del informe de una densitometría (ia-dxa.mjs)
+ *   /api/ia/mama → densidad, hallazgos y lo nuevo respecto de la previa en
+ *                  una mamografía (ia-mama.mjs)
  *   /api/*       → relay (con el token), sólo con cookie válida
  *   /*           → dist/, con fallback a index.html para las rutas de la SPA
  *
@@ -42,6 +44,8 @@
  *   IA_COLUMNA_TOKEN     su Bearer
  *   IA_DXA_URL           ídem para /api/ia/dxa (ver ia-dxa.mjs)
  *   IA_DXA_TOKEN         su Bearer
+ *   IA_MAMA_URL          ídem para /api/ia/mama (ver ia-mama.mjs)
+ *   IA_MAMA_TOKEN        su Bearer
  */
 
 import http from 'node:http';
@@ -76,6 +80,7 @@ import {
   parsePedidoColumna,
 } from './ia-columna.mjs';
 import { configIaDxa, informarDxa, parsePedidoDxa } from './ia-dxa.mjs';
+import { analizarMama, configIaMama, parsePedidoMama } from './ia-mama.mjs';
 import {
   configIaPierna,
   medirPierna,
@@ -341,6 +346,15 @@ async function informarIaDxa(res, params) {
   enviarJson(res, await informarDxa(pedido, { relayBase: RELAY.origin, relayToken: TOKEN, ...configIaDxa() }));
 }
 
+async function analizarIaMama(res, params) {
+  const { pedido, status, message } = parsePedidoMama(params);
+  if (!pedido) {
+    denied(res, status, message);
+    return;
+  }
+  enviarJson(res, await analizarMama(pedido, { relayBase: RELAY.origin, relayToken: TOKEN, ...configIaMama() }));
+}
+
 async function corregirIaColumna(req, res, params) {
   if (req.method !== 'POST') {
     denied(res, 405, 'sólo POST');
@@ -437,6 +451,9 @@ function handle(req, res) {
     }
     if (apiPath === '/ia/dxa') {
       return informarIaDxa(res, new URLSearchParams(search));
+    }
+    if (apiPath === '/ia/mama') {
+      return analizarIaMama(res, new URLSearchParams(search));
     }
 
     proxyToRelay(req, res, apiPath, search);

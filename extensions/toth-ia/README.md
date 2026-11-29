@@ -282,6 +282,61 @@ servidor del visor ──POST con todas las partes juntas──▶ ia-dxa (iaTun
 - No hay correcciones que mandar: el informe se edita en el RIS. El servicio
   anota de cada pedido el centro, el estudio y el estado, sin cifras ni texto.
 
+## Mamografía
+
+```
+navegador ──/api/ia/mama?client&studyUID&vistas=<vista>:<serie>:<objeto>:<columnas>,…
+            [&previaUID&previa=<vista>:<serie>:<objeto>:<columnas>,…]──▶ servidor del visor (toth/ia-mama.mjs)
+servidor del visor ──/wado de cada vista (JPEG a 1.536 columnas como mucho)──▶ relay ──▶ dicom-index
+servidor del visor ──POST con todas las vistas juntas──▶ ia-mama (iaTunning/scripts/servicio_mama.py, GPU)
+                   ◀── densidad A–D (y la de la previa), hallazgos por vista con su posición y nivel, y cuáles
+                       son nuevos respecto de la previa; o 422 si no llegó ninguna vista legible
+```
+
+- `medirIA` mira el **estudio** del cuadro activo: si es MG y trae al menos una
+  proyección reconocible (`esMamografia`), va a `medirMama`. La proyección de
+  cada serie (`vistaDe`) se lee como en el protocolo de mamografía de toth-hps
+  (`mammoView`): ImageLaterality y ViewCodeSequence/ViewPosition si vienen, y
+  si no la descripción: «R CC», «CC-D», «mlo-i» y las pegadas de algunos Agfa
+  de csf («ccd», «mloi»). En los Agfa ViewPosition dice RL/LL y no sirve.
+- Se manda la **primera imagen de cada proyección** (como al entrenar) y, si el
+  visor tiene abierta una mamografía anterior del mismo paciente (`previaDe`:
+  mismo PatientID, fecha anterior; la más reciente), también la de la previa.
+  En el puesto, el RIS ya cuelga la previa para la etapa «CC actual / previa».
+- **La previa es otro estudio**: la compuerta (`toth/api-gate.mjs`,
+  `otrosEstudios`) compara `previaUID` contra el token igual que `studyUID`.
+  Con el token de sesión del puesto pasa (autoriza todo el centro); con un
+  enlace para compartir (un solo estudio) no: se responde 403.
+- El JPEG va a 1.536 columnas, la escala con que se entrenaron y evaluaron los
+  modelos, y nunca más grande que el original. Las 8 vistas de csf pesan ~1,3
+  MB (el túnel admite 3 MB); si con la previa no cabe, va sin ella y el cuadro
+  lo dice (`previaOmitida`).
+- **Qué se dibuja**: una flecha editable (Flecha de Cornerstone) en cada
+  hallazgo de las vistas que están en pantalla, con la punta en el hallazgo:
+  «IA · masa», «IA · calcificaciones», «IA · nuevo vs. previa», más «(alta)»
+  si el puntaje lo alcanzan pocas BI-RADS 1 y «· nueva vs. previa» si coincide
+  con lo nuevo. Volver a apretar el botón las reemplaza. Una vista que no está
+  en pantalla (etapa 1×2) no se dibuja: el cuadro lo dice.
+- **El cuadro** (`CuadroMama`, a la derecha, arrastrable): densidad BI-RADS con
+  su probabilidad y la de la previa, una tabla por vista (masa, calcificaciones,
+  nuevo), con qué previa se comparó, y la nota de que es apoyo y no
+  diagnóstico, con los umbrales.
+- Los umbrales están en el servicio y se calibraron en csf (validación +
+  prueba): masa marca en ~5 % de las vistas BI-RADS 1, calcificaciones en ~3 %
+  (las benignas son comunes: en BI-RADS 2 marca el 21 %), lo nuevo en ~5 % de
+  los pares «estable». Detalle en iaTunning/investigacion-mamografia.md §10.
+- Mientras viaje por la ruta de la pierna (`cloudbuild.yaml`), un nodo con el
+  conector viejo mandaría el pedido al servicio de pierna: el navegador
+  comprueba la forma de la respuesta (`analisisMama`) antes de dibujar.
+- No hay correcciones que mandar: las flechas se borran o mueven como cualquier
+  anotación. El servicio anota de cada pedido el centro, los estudios, las
+  vistas, los puntajes, cuántos hallazgos y la densidad, sin imágenes.
+- Prueba sin pacientes: `iaTunning/scripts/mac/mama_prueba_local.sh` (índice de
+  juguete con una actual y su previa armadas con imágenes públicas de Chipre,
+  el servicio en el 8199 y el proxy de esta rama en el 3006) y el visor en el
+  3007, abierto con
+  `/viewer/dicomjson?url=…/study/<actual>/ohif?client=publico&StudyInstanceUIDs=<actual>,<previa>&hangingProtocolId=@toth/mammo`.
+
 ## Probar en local
 
 ```bash

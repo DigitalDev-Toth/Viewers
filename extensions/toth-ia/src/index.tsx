@@ -6,7 +6,8 @@
  * pierna o una columna, y eso lo decide el modelo de columna al mirarla
  * (`medirAlta`); lo demás va a caderas. En un estudio de densitometría ósea no
  * mide: arma el borrador del informe con lo que mandó el densitómetro
- * (`informarDxa`).
+ * (`informarDxa`). En una mamografía, la densidad, los hallazgos de cada vista
+ * y lo nuevo respecto de la previa abierta (`medirMama`).
  *
  * Extensión aparte de las otras toth-* porque depende de un servicio externo
  * (el modelo en el Supermicro) y se puede apagar sacándola de la config sin
@@ -23,6 +24,7 @@ import { id } from './id.js';
 import { informarDxa, instanciasDelEstudioActivo } from './informarDxa';
 import { medirAlta } from './medirColumna';
 import { medirIndiceAcetabular } from './medirIndiceAcetabular';
+import { esMamografiaActiva, medirMama } from './medirMama';
 import { medirPierna } from './medirPierna';
 import { esTelerradiografia } from './pierna';
 import { escucharVertebras } from './vertebras';
@@ -36,7 +38,7 @@ const medirButton = {
     icon: 'tool-angle',
     label: 'Medir IA',
     tooltip:
-      'Medir con IA: índice acetabular en una RX de pelvis, eje, mLDFA y MPTA en una telerradiografía de EEII, Cobb en una columna completa, o el borrador del informe en una densitometría (Mayús + M)',
+      'Medir con IA: índice acetabular en una RX de pelvis, eje, mLDFA y MPTA en una telerradiografía de EEII, Cobb en una columna completa, el borrador del informe en una densitometría, o densidad y hallazgos en una mamografía (Mayús + M)',
     commands: 'medirIA',
     evaluate: 'evaluate.action',
   },
@@ -57,6 +59,15 @@ function medirIA({ servicesManager }) {
   }
   if (instancias.some(esDensitometria)) {
     return informarDxa({ servicesManager, instancias });
+  }
+  let mamografia = false;
+  try {
+    mamografia = esMamografiaActiva(servicesManager);
+  } catch {
+    mamografia = false;
+  }
+  if (mamografia) {
+    return medirMama({ servicesManager });
   }
   const viewport = cornerstoneViewportService.getCornerstoneViewport(
     viewportGridService.getActiveViewportId()
@@ -104,6 +115,9 @@ const tothIaExtension = {
       },
       informarDxa: {
         commandFn: () => informarDxa({ servicesManager }),
+      },
+      medirMama: {
+        commandFn: () => medirMama({ servicesManager }),
       },
     },
     defaultContext: 'DEFAULT',

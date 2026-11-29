@@ -45,6 +45,10 @@
  * Y en una densitometría (/ia/dxa, ver ia-dxa.mjs):
  *
  *   IA_DXA_URL=http://127.0.0.1:8097/ia/dxa (ídem)
+ *
+ * Y en una mamografía (/ia/mama, ver ia-mama.mjs):
+ *
+ *   IA_MAMA_URL=http://127.0.0.1:8099/ia/mama (ídem)
  */
 
 import crypto from 'node:crypto';
@@ -68,6 +72,7 @@ import {
   parsePedidoColumna,
 } from './ia-columna.mjs';
 import { configIaDxa, informarDxa, parsePedidoDxa } from './ia-dxa.mjs';
+import { analizarMama, configIaMama, parsePedidoMama } from './ia-mama.mjs';
 import {
   configIaPierna,
   medirPierna,
@@ -123,6 +128,7 @@ const ALLOWED = [
   /^\/ia\/columna$/,
   /^\/ia\/columna\/correccion$/,
   /^\/ia\/dxa$/,
+  /^\/ia\/mama$/,
 ];
 
 if (!TOKEN && RELAY.protocol === 'https:') {
@@ -230,6 +236,19 @@ const server = http.createServer((req, res) => {
       return;
     }
     informarDxa(pedido, { relayBase: RELAY.origin, relayToken: TOKEN, ...configIaDxa() }).then(r =>
+      enviarJson(res, r, cors)
+    );
+    return;
+  }
+
+  if (pathname === '/ia/mama') {
+    const { pedido, status, message } = parsePedidoMama(params);
+    const cors = { 'Access-Control-Allow-Origin': ORIGIN };
+    if (!pedido) {
+      enviarJson(res, { status, body: { ok: false, motivo: message } }, cors);
+      return;
+    }
+    analizarMama(pedido, { relayBase: RELAY.origin, relayToken: TOKEN, ...configIaMama() }).then(r =>
       enviarJson(res, r, cors)
     );
     return;

@@ -21,6 +21,10 @@
 // mismo su corrección: lleva la query de la medición. /ia/pierna, igual
 // (ia-pierna.mjs), y /ia/columna (ia-columna.mjs). /ia/dxa (ia-dxa.mjs) pide
 // varias instancias del mismo estudio: van todas en un parámetro (`partes`).
+// /ia/mama (ia-mama.mjs) pide las vistas de su estudio y, si se manda
+// `previaUID`, las de una previa: ese segundo estudio se compara contra el
+// token igual que el primero (`otrosEstudios`), así que con un enlace para
+// compartir (un solo estudio) no pasa; con el de sesión, sí.
 export const API_ROUTES = [
   { re: /^\/wado$/, studyFrom: 'query' },
   { re: /^\/study\/([^/]+)$/, studyFrom: 'path' },
@@ -32,6 +36,7 @@ export const API_ROUTES = [
   { re: /^\/ia\/columna$/, studyFrom: 'query' },
   { re: /^\/ia\/columna\/correccion$/, studyFrom: 'query' },
   { re: /^\/ia\/dxa$/, studyFrom: 'query' },
+  { re: /^\/ia\/mama$/, studyFrom: 'query', otrosEstudios: ['previaUID'] },
 ];
 
 export function matchApiRoute(apiPath) {
@@ -102,6 +107,11 @@ export function authorizeApiRequest(apiPath, params, claims) {
     const { route, match } = matched;
     if (requestedStudy(route, match, params) !== claims.study_iuid) {
       return { status: 403, message: 'el enlace no autoriza ese estudio' };
+    }
+    for (const clave of route.otrosEstudios ?? []) {
+      if (params.has(clave) && params.get(clave) !== claims.study_iuid) {
+        return { status: 403, message: 'el enlace no autoriza ese estudio' };
+      }
     }
   }
 

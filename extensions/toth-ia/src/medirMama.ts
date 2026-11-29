@@ -1,17 +1,18 @@
 /**
  * «Medir IA» en una mamografía: pide el análisis de las 4 proyecciones (y de la
- * previa, si el visor tiene una abierta), deja una flecha editable en cada
- * hallazgo de las vistas que están en pantalla y muestra un cuadro con la
- * densidad, los hallazgos por vista y lo nuevo respecto de la previa.
+ * previa, si el visor tiene una abierta), deja un círculo editable alrededor de
+ * cada hallazgo de las vistas que están en pantalla, con su texto en el fondo
+ * al lado de la mama (para no taparla), y muestra un cuadro con la densidad,
+ * los hallazgos por vista y lo nuevo respecto de la previa (con su fecha).
  *
- * Es apoyo para la lectura: las flechas marcan dónde mirar, no diagnostican, y
- * el radiólogo las borra o las mueve como cualquier anotación. Ver `mama.ts`
+ * Es apoyo para la lectura: los círculos marcan dónde mirar, no diagnostican, y
+ * el radiólogo los borra o los mueve como cualquier anotación. Ver `mama.ts`
  * para qué se pide y `toth/ia-mama.mjs` para el servidor.
  */
 
 import { DicomMetadataStore } from '@ohif/core';
-import { metaData, utilities as csUtils } from '@cornerstonejs/core';
-import { ArrowAnnotateTool } from '@cornerstonejs/tools';
+import { metaData, utilities as csUtils, type Types } from '@cornerstonejs/core';
+import { CircleROITool, ToolGroupManager } from '@cornerstonejs/tools';
 
 import { CuadroMama } from './CuadroMama';
 import { agregarAngulo, borrarAnteriores } from './medirIndiceAcetabular';
@@ -20,22 +21,122 @@ import {
   VISTAS,
   analisisMama,
   avisoErrorMama,
+  cajaTexto,
+  circuloHallazgo,
   esMamografia,
   etiquetaHallazgo,
   fechaEstudio,
-  flechaHallazgo,
   imagenesMama,
+  lineasHallazgo,
   previaDe,
   resumenMama,
   urlMama,
+  type Caja,
   type EstudioMama,
+  type Hallazgo,
   type ImagenVista,
   type Vista,
+  type VistaAnalizada,
 } from './mama';
 import { pedir } from './pedir';
 
 const TITULO = 'Medir IA';
 const ID_CUADRO = 'toth-ia-mama';
+const ENVUELTO = Symbol('toth-ia-mama');
+// Lo que usa Cornerstone para el recuadro de texto (ToolStyle y drawTextBox): fuente de 14 px, relleno de 25 px.
+const FUENTE = '14px Helvetica Neue, Helvetica, Arial, sans-serif';
+const ALTO_LINEA = 17;
+const RELLENO = 25;
+
+/**
+ * Que Círculo escriba, en los hallazgos de la IA, qué es (y respecto de qué previa es nuevo) en vez del área y la
+ * media de grises. Envuelve su getTextLines en cada grupo de herramientas; lo dibujado a mano no cambia.
+ */
+function instalarTextoMama() {
+  for (const grupo of ToolGroupManager.getAllToolGroups()) {
+    const herramienta = grupo.getToolInstance(CircleROITool.toolName) as
+      | { configuration?: { getTextLines?: (...args: unknown[]) => unknown } }
+      | undefined;
+    const config = herramienta?.configuration;
+    if (!config?.getTextLines || config.getTextLines[ENVUELTO]) {
+      continue;
+    }
+    const original = config.getTextLines;
+    const envuelta = (data, targetIds) =>
+      data?.ia?.medida === 'mama' && Array.isArray(data.ia.lineas) ? data.ia.lineas : original(data, targetIds);
+    envuelta[ENVUELTO] = true;
+    config.getTextLines = envuelta;
+  }
+}
+
+let lienzo: CanvasRenderingContext2D | null = null;
+
+/** El tamaño en pantalla del texto de un hallazgo, medido con la fuente de Cornerstone. */
+function tamTexto(lineas: string[]): { ancho: number; alto: number } {
+  lienzo ??= document.createElement('canvas').getContext('2d');
+  let ancho = 0;
+  for (const l of lineas) {
+    if (lienzo) {
+      lienzo.font = FUENTE;
+    }
+    ancho = Math.max(ancho, lienzo ? lienzo.measureText(l).width : l.length * 8);
+  }
+  return { ancho: Math.ceil(ancho) + 6, alto: lineas.length * ALTO_LINEA + 6 };
+}
+
+/**
+ * Los círculos y textos de una vista. El texto va en el fondo, del lado opuesto a la pared torácica, a la altura del
+ * hallazgo: se ubica en la pantalla tal como se ve ahora (zoom, volteo) y queda fijo en la imagen.
+ */
+function dibujarVista(
+  viewport,
+  viewportId: string,
+  imageId: string,
+  img: ImagenVista,
+  resultado: VistaAnalizada,
+  fechaPrevia: string
+) {
+  const aMundo = (p: number[]) => csUtils.imageToWorldCoords(imageId, p as [number, number]);
+  const aPantalla = (p: number[]) => viewport.worldToCanvas(aMundo(p) as Types.Point3) as number[];
+  const esquinas = [aPantalla([0, 0]), aPantalla([img.columnas, img.filas])];
+  const limites: Caja = {
+    x: Math.min(esquinas[0][0], esquinas[1][0]),
+    y: Math.min(esquinas[0][1], esquinas[1][1]),
+    ancho: Math.abs(esquinas[1][0] - esquinas[0][0]),
+    alto: Math.abs(esquinas[1][1] - esquinas[0][1]),
+  };
+  // La imagen puede estar volteada en el cuadro: el lado del fondo se decide en la pantalla.
+  const volteadaEnPantalla = esquinas[1][0] < esquinas[0][0];
+  const puestas: Caja[] = [];
+  const orden = [...resultado.hallazgos].sort((a, b) => a.y - b.y);
+  for (const h of orden as Hallazgo[]) {
+    const lineas = lineasHallazgo(h, fechaPrevia);
+    const etiqueta = etiquetaHallazgo(h, fechaPrevia);
+    const [centro, borde] = circuloHallazgo(h, img);
+    let texto: number[] | undefined;
+    if (h.borde !== undefined && resultado.fondo) {
+      const fondoDerecha = (resultado.fondo === 'derecha') !== volteadaEnPantalla;
+      const caja = cajaTexto(
+        aPantalla(centro),
+        aPantalla([h.borde * img.columnas, centro[1]]),
+        fondoDerecha,
+        tamTexto(lineas),
+        limites,
+        puestas
+      );
+      puestas.push(caja);
+      texto = viewport.canvasToWorld([caja.x - RELLENO, caja.y - RELLENO]) as number[];
+    }
+    agregarAngulo(
+      viewportId,
+      imageId,
+      [aMundo(centro), aMundo(borde)],
+      etiqueta,
+      { text: etiqueta, ia: { medida: 'mama', tipo: h.tipo, nivel: h.nivel, nuevo: h.nuevo, lineas } },
+      { herramienta: CircleROITool, texto }
+    );
+  }
+}
 
 /** El estudio que se ve en el cuadro activo; si el cuadro está vacío y hay un solo estudio abierto, ese. */
 export function estudioDelCuadroActivo(servicesManager): EstudioMama | undefined {
@@ -139,31 +240,24 @@ export async function medirMama({ servicesManager }) {
     return;
   }
 
-  // Las flechas, sobre las vistas que están en pantalla (aunque el cuadro activo haya cambiado mientras tanto).
+  const fechaPrevia = conPrevia && analisis.previa ? fechaEstudio(previa) : '';
+
+  // Los círculos, sobre las vistas que están en pantalla (aunque el cuadro activo haya cambiado mientras tanto).
+  instalarTextoMama();
   const cuadros = cuadrosDeVistas(servicesManager, imagenes);
   const dibujadas: Vista[] = [];
   for (const v of VISTAS) {
     const img = imagenes[v];
     const enPantalla = cuadros[v];
     const resultado = analisis.vistas[v];
-    if (!img || !enPantalla || !resultado) {
+    const viewport = enPantalla && cornerstoneViewportService.getCornerstoneViewport(enPantalla.viewportId);
+    if (!img || !enPantalla || !resultado || !viewport) {
       continue;
     }
     borrarAnteriores(enPantalla.imageId, PREFIJOS_MAMA);
-    for (const h of resultado.hallazgos) {
-      const etiqueta = etiquetaHallazgo(h);
-      const puntos = flechaHallazgo(h, img).map(p => csUtils.imageToWorldCoords(enPantalla.imageId, p));
-      agregarAngulo(
-        enPantalla.viewportId,
-        enPantalla.imageId,
-        puntos,
-        etiqueta,
-        { text: etiqueta, ia: { medida: 'mama', tipo: h.tipo, nivel: h.nivel, nuevo: h.nuevo } },
-        { herramienta: ArrowAnnotateTool }
-      );
-    }
+    dibujarVista(viewport, enPantalla.viewportId, enPantalla.imageId, img, resultado, fechaPrevia);
     dibujadas.push(v);
-    cornerstoneViewportService.getCornerstoneViewport(enPantalla.viewportId)?.render?.();
+    viewport.render?.();
   }
 
   uiDialogService.hide?.(ID_CUADRO); // volver a apretar el botón reemplaza el cuadro, no lo duplica
@@ -174,7 +268,7 @@ export async function medirMama({ servicesManager }) {
     contentProps: {
       analisis,
       dibujadas,
-      fechaPrevia: conPrevia && analisis.previa ? fechaEstudio(previa) : '',
+      fechaPrevia,
       hayPreviaAbierta: Boolean(previa),
     },
     // A la derecha, para que las imágenes se sigan viendo; se puede arrastrar. La posición es la de su CENTRO.
@@ -188,6 +282,6 @@ export async function medirMama({ servicesManager }) {
     shouldCloseOnEsc: true,
     shouldCloseOnOverlayClick: false,
   });
-  const { tipo, mensaje } = resumenMama(analisis);
+  const { tipo, mensaje } = resumenMama(analisis, fechaPrevia);
   avisar(tipo, mensaje);
 }

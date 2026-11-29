@@ -2,8 +2,8 @@
  * El cuadro con el análisis de IA de una mamografía: la densidad (y la de la
  * previa), qué marcó en cada vista y si es nuevo respecto de la previa. Flota
  * al lado de las imágenes, se puede arrastrar y no tapa el estudio. Las marcas
- * están como flechas sobre las vistas; acá va el resumen y lo que no se pudo
- * dibujar (una vista que no está en pantalla).
+ * están como círculos sobre las vistas; acá va el resumen, con qué mamografía se
+ * comparó, y lo que no se pudo dibujar (una vista que no está en pantalla).
  */
 
 import React from 'react';
@@ -39,7 +39,7 @@ export function CuadroMama({ analisis, dibujadas, fechaPrevia, hayPreviaAbierta 
   const sinDibujar = filas.filter(v => (analisis.vistas[v]?.hallazgos.length ?? 0) > 0 && !dibujadas.includes(v));
   let previa: string;
   if (analisis.previa) {
-    previa = fechaPrevia ? `Comparada con la previa del ${fechaPrevia}.` : 'Comparada con la previa abierta.';
+    previa = fechaPrevia ? `Comparada con la mamografía del ${fechaPrevia}.` : 'Comparada con la previa abierta.';
   } else if (analisis.previaOmitida) {
     previa = 'La previa no cupo en el envío: se analizó sin compararla.';
   } else if (hayPreviaAbierta) {
@@ -50,6 +50,8 @@ export function CuadroMama({ analisis, dibujadas, fechaPrevia, hayPreviaAbierta 
 
   return (
     <div className="text-foreground flex w-full min-w-0 flex-col gap-3 text-sm">
+      <p className={analisis.previa ? 'font-semibold' : ''}>{previa}</p>
+
       <section>
         <div className="mb-1 font-semibold">Densidad (BI-RADS)</div>
         {densidad ? (
@@ -59,8 +61,8 @@ export function CuadroMama({ analisis, dibujadas, fechaPrevia, hayPreviaAbierta 
             {densidadPrevia && (
               <span className="text-muted-foreground">
                 {' '}
-                · previa {densidadPrevia.letra}
-                {densidadPrevia.letra === densidad.letra ? ' (sin cambio)' : ''}
+                · previa{fechaPrevia ? ` (${fechaPrevia})` : ''} {densidadPrevia.letra}
+                {densidadPrevia.letra === densidad.letra ? ', sin cambio' : ''}
               </span>
             )}
           </p>
@@ -113,17 +115,16 @@ export function CuadroMama({ analisis, dibujadas, fechaPrevia, hayPreviaAbierta 
         </table>
         {sinDibujar.length > 0 && (
           <p className="text-muted-foreground mt-1 text-xs">
-            Sin flechas en {sinDibujar.map(v => NOMBRE_VISTA[v]).join(', ')}: no estaba en pantalla. Vuelve a apretar
+            Sin círculos en {sinDibujar.map(v => NOMBRE_VISTA[v]).join(', ')}: no estaba en pantalla. Vuelve a apretar
             «Medir IA» con esa vista a la vista.
           </p>
         )}
       </section>
 
-      <p>{previa}</p>
       {analisis.aviso && <p className="text-orange-500">{analisis.aviso}.</p>}
 
       <p className="text-muted-foreground text-xs leading-5">
-        Apoyo para la lectura, no diagnóstico: las flechas marcan dónde mirar y se borran o mueven como cualquier
+        Apoyo para la lectura, no diagnóstico: los círculos marcan dónde mirar y se borran o mueven como cualquier
         anotación. Umbrales calibrados en csf: en mamografías BI-RADS 1 marca masa en ~5 % de las vistas y
         calcificaciones en ~3 % (las benignas son comunes: en BI-RADS 2 marca más). «Alta» = pocas BI-RADS 1 llegan a
         ese puntaje. Lo «nuevo» respecto de la previa es una señal débil.

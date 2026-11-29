@@ -311,16 +311,28 @@ servidor del visor ──POST con todas las vistas juntas──▶ ia-mama (iaTu
   modelos, y nunca más grande que el original. Las 8 vistas de csf pesan ~1,3
   MB (el túnel admite 3 MB); si con la previa no cabe, va sin ella y el cuadro
   lo dice (`previaOmitida`).
-- **Qué se dibuja**: una flecha editable (Flecha de Cornerstone) en cada
-  hallazgo de las vistas que están en pantalla, con la punta en el hallazgo:
-  «IA · masa», «IA · calcificaciones», «IA · nuevo vs. previa», más «(alta)»
-  si el puntaje lo alcanzan pocas BI-RADS 1 y «· nueva vs. previa» si coincide
-  con lo nuevo. Volver a apretar el botón las reemplaza. Una vista que no está
-  en pantalla (etapa 1×2) no se dibuja: el cuadro lo dice.
-- **El cuadro** (`CuadroMama`, a la derecha, arrastrable): densidad BI-RADS con
-  su probabilidad y la de la previa, una tabla por vista (masa, calcificaciones,
-  nuevo), con qué previa se comparó, y la nota de que es apoyo y no
-  diagnóstico, con los umbrales.
+- **Qué se dibuja** (como marcan Transpara e iCAD): un círculo
+  editable (Círculo de Cornerstone) alrededor de cada hallazgo de las vistas que
+  están en pantalla, del tamaño de la mancha del detector a media altura entre
+  el umbral y el pico (5 a 20 mm, `r` del servicio). Su texto va **fuera de la
+  mama**, en el fondo, a la altura del hallazgo, unido al círculo por la línea
+  punteada de Cornerstone: el servicio dice dónde termina la mama en esa fila
+  (`borde`) y de qué lado está el fondo (`fondo`), y `cajaTexto` lo ubica en la
+  pantalla tal como se ve (zoom y volteo del cuadro), sin pisar otro texto ni
+  salirse de la imagen. Dos líneas: «IA · masa», «IA · calcificaciones» o
+  «IA · nuevo», más «(alta)» si el puntaje lo alcanzan pocas BI-RADS 1, y
+  debajo «nueva vs. previa 10/11/2025» (la fecha de la previa con que se
+  comparó) si coincide con lo nuevo. Círculo escribe ese texto en vez del área
+  y la media (su getTextLines se envuelve solo para estas anotaciones). Volver a
+  apretar el botón las reemplaza (también las flechas de la primera versión).
+  Una vista que no está en pantalla (etapa 1×2) no se dibuja: el cuadro lo
+  dice. Con un servicio anterior, sin `r` ni `borde`, el círculo es de 8 mm y
+  el texto queda donde lo pone Cornerstone.
+- **El cuadro** (`CuadroMama`, a la derecha, arrastrable): arriba, con qué
+  mamografía se comparó («Comparada con la mamografía del 10/11/2025»); la
+  densidad BI-RADS con su probabilidad y la de la previa (con su fecha), una
+  tabla por vista (masa, calcificaciones, nuevo) y la nota de que es apoyo y no
+  diagnóstico, con los umbrales. El aviso del final también nombra la fecha.
 - Los umbrales están en el servicio y se calibraron en csf (validación +
   prueba): masa marca en ~5 % de las vistas BI-RADS 1, calcificaciones en ~3 %
   (las benignas son comunes: en BI-RADS 2 marca el 21 %), lo nuevo en ~5 % de
@@ -328,13 +340,14 @@ servidor del visor ──POST con todas las vistas juntas──▶ ia-mama (iaTu
 - Mientras viaje por la ruta de la pierna (`cloudbuild.yaml`), un nodo con el
   conector viejo mandaría el pedido al servicio de pierna: el navegador
   comprueba la forma de la respuesta (`analisisMama`) antes de dibujar.
-- No hay correcciones que mandar: las flechas se borran o mueven como cualquier
+- No hay correcciones que mandar: los círculos se borran o mueven como cualquier
   anotación. El servicio anota de cada pedido el centro, los estudios, las
   vistas, los puntajes, cuántos hallazgos y la densidad, sin imágenes.
 - Prueba sin pacientes: `iaTunning/scripts/mac/mama_prueba_local.sh` (índice de
   juguete con una actual y su previa armadas con imágenes públicas de Chipre,
-  el servicio en el 8199 y el proxy de esta rama en el 3006) y el visor en el
-  3007, abierto con
+  el servicio en el 8199 y el proxy de esta rama en el 3006; otros puertos con
+  `PUERTO_INDICE`, `PUERTO_SERVICIO`, `PUERTO_PROXY` y `ORIGEN_VISOR`) y el
+  visor en el 3007, abierto con
   `/viewer/dicomjson?url=…/study/<actual>/ohif?client=publico&StudyInstanceUIDs=<actual>,<previa>&hangingProtocolId=@toth/mammo`.
 
 ## Probar en local

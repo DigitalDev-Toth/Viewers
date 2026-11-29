@@ -245,11 +245,17 @@ export type Hallazgo = {
   puntaje: number;
   nivel: 'alto' | 'medio';
   nuevo: boolean | null;
+  /** Radio del círculo que encierra el hallazgo, en fracción del ancho de la imagen (entre 5 y 20 mm). */
+  r?: number;
+  /** Dónde termina la mama en la fila del hallazgo, en fracción del ancho: el texto va del lado del fondo. */
+  borde?: number;
 };
 
 export type VistaAnalizada = {
   puntaje: { masa: number | null; calc: number | null };
   nuevo: number | null;
+  /** De qué lado de la imagen (tal como viene, sin voltear) queda el fondo: el lado opuesto a la pared torácica. */
+  fondo?: 'izquierda' | 'derecha';
   hallazgos: Hallazgo[];
 };
 
@@ -295,6 +301,7 @@ export function analisisMama(cuerpo: any): AnalisisMama | null {
     vistas[vista as Vista] = {
       puntaje: { masa: d.puntaje?.masa ?? null, calc: d.puntaje?.calc ?? null },
       nuevo: typeof d.nuevo === 'number' ? d.nuevo : null,
+      ...(['izquierda', 'derecha'].includes(d.fondo) && { fondo: d.fondo }),
       hallazgos: hallazgos.map((h: any) => ({
         tipo: h.tipo,
         x: h.x,
@@ -302,6 +309,9 @@ export function analisisMama(cuerpo: any): AnalisisMama | null {
         puntaje: Number(h.puntaje) || 0,
         nivel: h.nivel === 'alto' ? 'alto' : 'medio',
         nuevo: typeof h.nuevo === 'boolean' ? h.nuevo : null,
+        // Un servicio de antes no los trae: el círculo toma un tamaño fijo y el texto, su lugar de siempre.
+        ...(enRango(h.r) && h.r > 0 && { r: h.r }),
+        ...(enRango(h.borde) && { borde: h.borde }),
       })),
     };
   }
@@ -334,32 +344,81 @@ export const NOMBRE_VISTA: Record<Vista, string> = {
 /** Las etiquetas de la IA empiezan así: volver a apretar el botón borra las anteriores de esa imagen. */
 export const PREFIJOS_MAMA = ['IA · masa', 'IA · calcificaciones', 'IA · nuevo'];
 
-/** El texto de la flecha de un hallazgo. */
-export function etiquetaHallazgo(h: Hallazgo): string {
-  const base = h.tipo === 'masa' ? 'IA · masa' : h.tipo === 'calc' ? 'IA · calcificaciones' : 'IA · nuevo vs. previa';
-  const nivel = h.nivel === 'alto' ? ' (alta)' : '';
-  const nueva = h.nuevo && h.tipo !== 'nuevo' ? ' · nueva vs. previa' : '';
-  return `${base}${nivel}${nueva}`;
+/**
+ * El texto de un hallazgo, en dos líneas cortas para que quepa en el fondo, al lado de la mama: qué es y, si es nuevo,
+ * respecto de qué mamografía (la fecha de la previa con que se comparó).
+ */
+export function lineasHallazgo(h: Hallazgo, fechaPrevia = ''): string[] {
+  const previa = fechaPrevia ? `previa ${fechaPrevia}` : 'previa';
+  if (h.tipo === 'nuevo') {
+    return ['IA · nuevo', `vs. ${previa}`];
+  }
+  const base = h.tipo === 'masa' ? 'IA · masa' : 'IA · calcificaciones';
+  const lineas = [`${base}${h.nivel === 'alto' ? ' (alta)' : ''}`];
+  if (h.nuevo) {
+    lineas.push(`${h.tipo === 'masa' ? 'nueva' : 'nuevas'} vs. ${previa}`);
+  }
+  return lineas;
+}
+
+/** La etiqueta de la anotación (la del panel de mediciones): las líneas en una. */
+export function etiquetaHallazgo(h: Hallazgo, fechaPrevia = ''): string {
+  return lineasHallazgo(h, fechaPrevia).join(' · ');
 }
 
 /**
- * La flecha de un hallazgo en coordenadas de imagen de Cornerstone (la esquina del primer píxel es (0, 0)): la punta
- * en el hallazgo y la cola a ~12 mm, hacia arriba y hacia el centro de la imagen, dentro de ella.
+ * El círculo de un hallazgo en coordenadas de imagen de Cornerstone (la esquina del primer píxel es (0, 0)): el centro y
+ * un punto del borde, como los guarda CircleROI. Sin radio del servicio, 8 mm (o el 3 % del ancho sin PixelSpacing).
  */
-export function flechaHallazgo(h: Hallazgo, img: { columnas: number; filas: number; mmPx?: number }): number[][] {
-  const punta = [h.x * img.columnas, h.y * img.filas];
-  const largo = img.mmPx ? 12 / img.mmPx : 0.04 * img.columnas;
-  const dx = (h.x < 0.5 ? 1 : -1) * largo * 0.7;
-  const dy = -largo * 0.7;
-  const cola = [
-    Math.min(Math.max(punta[0] + dx, 0), img.columnas),
-    Math.min(Math.max(punta[1] + dy, 0), img.filas),
-  ];
-  return [punta, cola];
+export function circuloHallazgo(h: Hallazgo, img: { columnas: number; filas: number; mmPx?: number }): number[][] {
+  const centro = [h.x * img.columnas, h.y * img.filas];
+  const r = h.r ? h.r * img.columnas : img.mmPx ? 8 / img.mmPx : 0.03 * img.columnas;
+  return [centro, [centro[0] + r, centro[1]]];
 }
 
-/** Lo que dice el aviso al terminar. */
-export function resumenMama(a: AnalisisMama): { tipo: 'success' | 'warning'; mensaje: string } {
+export type Caja = { x: number; y: number; ancho: number; alto: number };
+
+/**
+ * Dónde va el texto de un hallazgo, en píxeles de la pantalla: al lado de la mama, en el fondo, a la altura del
+ * hallazgo y sin pisar los textos ya puestos en esa vista. Devuelve la caja del texto (sin el relleno que le suma
+ * Cornerstone). `centro` y `borde` son el hallazgo y el fin de la mama en su fila; `fondoDerecha`, de qué lado de la
+ * pantalla queda el fondo (ya con el volteo del cuadro); `limites`, la imagen en pantalla.
+ */
+export function cajaTexto(
+  centro: number[],
+  borde: number[],
+  fondoDerecha: boolean,
+  tam: { ancho: number; alto: number },
+  limites: Caja,
+  puestas: Caja[],
+  margen = 12
+): Caja {
+  const { ancho, alto } = tam;
+  let x = fondoDerecha ? borde[0] + margen : borde[0] - margen - ancho;
+  x = Math.min(Math.max(x, limites.x), limites.x + limites.ancho - ancho);
+  const yMin = limites.y;
+  const yMax = limites.y + limites.alto - alto;
+  const base = Math.min(Math.max(centro[1] - alto / 2, yMin), yMax);
+  const choca = (c: Caja) =>
+    puestas.some(p => c.x < p.x + p.ancho && p.x < c.x + c.ancho && c.y < p.y + p.alto + 4 && p.y < c.y + c.alto + 4);
+  // Si pisa otro texto, se corre hacia abajo y hacia arriba, de a una línea, lo menos posible.
+  for (let k = 0; k <= 20; k++) {
+    for (const signo of k ? [1, -1] : [1]) {
+      const y = base + signo * k * (alto / 2);
+      if (y < yMin || y > yMax) {
+        continue;
+      }
+      const caja = { x, y, ancho, alto };
+      if (!choca(caja)) {
+        return caja;
+      }
+    }
+  }
+  return { x, y: base, ancho, alto };
+}
+
+/** Lo que dice el aviso al terminar. `fechaPrevia`: la de la mamografía con que se comparó. */
+export function resumenMama(a: AnalisisMama, fechaPrevia = ''): { tipo: 'success' | 'warning'; mensaje: string } {
   const n = Object.values(a.vistas).reduce((k, v) => k + (v?.hallazgos.length ?? 0), 0);
   const nuevos = Object.values(a.vistas).reduce((k, v) => k + (v?.hallazgos.filter(h => h.nuevo).length ?? 0), 0);
   const partes = [
@@ -367,7 +426,8 @@ export function resumenMama(a: AnalisisMama): { tipo: 'success' | 'warning'; men
     n ? `${n} ${n === 1 ? 'marca' : 'marcas'} para revisar` : 'sin marcas',
   ];
   if (a.previa) {
-    partes.push(nuevos ? `${nuevos} nueva${nuevos === 1 ? '' : 's'} respecto de la previa` : 'nada nuevo respecto de la previa');
+    const previa = fechaPrevia ? `la previa del ${fechaPrevia}` : 'la previa';
+    partes.push(nuevos ? `${nuevos} nueva${nuevos === 1 ? '' : 's'} respecto de ${previa}` : `nada nuevo respecto de ${previa}`);
   }
   return { tipo: a.aviso || a.previaOmitida ? 'warning' : 'success', mensaje: `Mamografía: ${partes.join(', ')}.` };
 }

@@ -13,6 +13,7 @@ import {
 import {
   AngleTool,
   ArrowAnnotateTool,
+  CircleROITool,
   CobbAngleTool,
   LengthTool,
   annotation as csAnnotation,
@@ -70,12 +71,14 @@ export function orientacion(imageId: string): string | undefined {
 }
 
 // Las caderas y la columna son Cobb; la pierna, y las caderas medidas antes de noviembre de 2026, Ángulo; los
-// largos y desniveles de la pierna, Longitud; la flecha de L5 de la columna, Flecha.
+// largos y desniveles de la pierna, Longitud; la flecha de L5 de la columna (y los hallazgos de mamografía de la
+// primera versión), Flecha; los hallazgos de mamografía, Círculo.
 const HERRAMIENTAS_IA = [
   AngleTool.toolName,
   CobbAngleTool.toolName,
   LengthTool.toolName,
   ArrowAnnotateTool.toolName,
+  CircleROITool.toolName,
 ];
 
 /** Las mediciones anteriores de la IA sobre esta imagen: volver a apretar el botón las reemplaza. */
@@ -98,8 +101,9 @@ export function borrarAnteriores(imageId: string, prefijos: string[] = [PREFIJO]
  * `extra` va a `data` (la pierna guarda ahí qué mide, para su texto).
  * `herramienta`: Ángulo con tres puntos (la pierna), Cobb con cuatro (las
  * caderas y la columna), Longitud con dos (los largos y desniveles de la
- * pierna) o Flecha con dos, la punta primero (la L5 de la columna; su texto va
- * además en `extra.text`, que es de donde lo lee el panel de mediciones).
+ * pierna), Flecha con dos, la punta primero (la L5 de la columna; su texto va
+ * además en `extra.text`, que es de donde lo lee el panel de mediciones) o
+ * Círculo con dos, el centro y un punto del borde (los hallazgos de mamografía).
  * `texto`: dónde va el recuadro del valor, en el mundo, si no se deja donde lo
  * pone la herramienta; queda ahí aunque se muevan los puntos, como si el
  * radiólogo lo hubiera arrastrado.
@@ -118,7 +122,8 @@ export function agregarAngulo(
       | typeof AngleTool
       | typeof CobbAngleTool
       | typeof LengthTool
-      | typeof ArrowAnnotateTool;
+      | typeof ArrowAnnotateTool
+      | typeof CircleROITool;
     texto?: number[];
   } = {}
 ): string {

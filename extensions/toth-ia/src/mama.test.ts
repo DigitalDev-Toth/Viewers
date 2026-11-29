@@ -1,11 +1,13 @@
 import {
   analisisMama,
   avisoErrorMama,
+  cajaTexto,
+  circuloHallazgo,
   esMamografia,
   etiquetaHallazgo,
   fechaEstudio,
-  flechaHallazgo,
   imagenesMama,
+  lineasHallazgo,
   previaDe,
   resumenMama,
   urlMama,
@@ -145,8 +147,9 @@ const RESPUESTA = {
     RCC: {
       puntaje: { masa: 7.8, calc: 0.01 },
       nuevo: 7.8,
+      fondo: 'izquierda',
       hallazgos: [
-        { tipo: 'masa', x: 0.75, y: 0.38, puntaje: 7.83, nivel: 'alto', nuevo: true },
+        { tipo: 'masa', x: 0.75, y: 0.38, puntaje: 7.83, nivel: 'alto', nuevo: true, r: 0.08, borde: 0.4 },
         { tipo: 'calc', x: 0.69, y: 0.18, puntaje: 0.01, nivel: 'medio', nuevo: false },
         { tipo: 'masa', x: 1.5, y: 0.1, puntaje: 9, nivel: 'alto', nuevo: false }, // fuera de la imagen: se descarta
       ],
@@ -166,6 +169,11 @@ describe('analisisMama', () => {
     expect(a?.vistas.RCC?.hallazgos).toHaveLength(2);
     expect(a?.vistas.LCC?.nuevo).toBeNull();
     expect(a?.previa).toBe(true);
+    expect(a?.vistas.RCC?.fondo).toBe('izquierda');
+    expect(a?.vistas.RCC?.hallazgos[0]).toMatchObject({ r: 0.08, borde: 0.4 });
+    // Un servicio de antes no trae radio ni borde: quedan sin definir.
+    expect(a?.vistas.RCC?.hallazgos[1].r).toBeUndefined();
+    expect(a?.vistas.LCC?.fondo).toBeUndefined();
   });
 
   it('rechaza otra forma (por ejemplo, una medición de pierna)', () => {
@@ -176,27 +184,50 @@ describe('analisisMama', () => {
   });
 });
 
-describe('textos y flechas', () => {
-  it('etiquetas', () => {
-    expect(etiquetaHallazgo({ tipo: 'masa', x: 0, y: 0, puntaje: 7, nivel: 'alto', nuevo: true })).toBe(
-      'IA · masa (alta) · nueva vs. previa'
-    );
-    expect(etiquetaHallazgo({ tipo: 'calc', x: 0, y: 0, puntaje: 0, nivel: 'medio', nuevo: null })).toBe(
-      'IA · calcificaciones'
-    );
-    expect(etiquetaHallazgo({ tipo: 'nuevo', x: 0, y: 0, puntaje: 5, nivel: 'medio', nuevo: true })).toBe(
-      'IA · nuevo vs. previa'
-    );
+describe('textos, círculos y lugar del texto', () => {
+  const h = (extra = {}) => ({ tipo: 'masa' as const, x: 0, y: 0, puntaje: 7, nivel: 'alto' as const, nuevo: null, ...extra });
+
+  it('líneas y etiquetas, con la fecha de la previa', () => {
+    expect(lineasHallazgo(h({ nuevo: true }), '10/11/2025')).toEqual(['IA · masa (alta)', 'nueva vs. previa 10/11/2025']);
+    expect(etiquetaHallazgo(h({ nuevo: true }), '10/11/2025')).toBe('IA · masa (alta) · nueva vs. previa 10/11/2025');
+    expect(etiquetaHallazgo(h({ nuevo: true }))).toBe('IA · masa (alta) · nueva vs. previa');
+    expect(lineasHallazgo(h({ tipo: 'calc', nivel: 'medio', nuevo: true }), '10/11/2025')).toEqual([
+      'IA · calcificaciones',
+      'nuevas vs. previa 10/11/2025',
+    ]);
+    expect(etiquetaHallazgo(h({ tipo: 'calc', nivel: 'medio' }))).toBe('IA · calcificaciones');
+    expect(lineasHallazgo(h({ tipo: 'nuevo', nivel: 'medio', nuevo: true }), '10/11/2025')).toEqual([
+      'IA · nuevo',
+      'vs. previa 10/11/2025',
+    ]);
   });
 
-  it('la flecha apunta al hallazgo y la cola queda adentro, hacia el centro', () => {
-    const [punta, cola] = flechaHallazgo(
-      { tipo: 'masa', x: 0.75, y: 0.02, puntaje: 7, nivel: 'alto', nuevo: null },
-      { columnas: 3000, filas: 4000, mmPx: 0.1 }
-    );
-    expect(punta).toEqual([2250, 80]);
-    expect(cola[0]).toBeLessThan(2250); // hacia el centro
-    expect(cola[1]).toBe(0); // no sale de la imagen
+  it('el círculo: centro en el hallazgo y radio del servicio (o 8 mm sin él)', () => {
+    const img = { columnas: 3000, filas: 4000, mmPx: 0.1 };
+    expect(circuloHallazgo(h({ x: 0.5, y: 0.25, r: 0.01 }), img)).toEqual([
+      [1500, 1000],
+      [1530, 1000],
+    ]);
+    expect(circuloHallazgo(h({ x: 0.5, y: 0.25 }), img)[1]).toEqual([1580, 1000]);
+  });
+
+  it('el texto va en el fondo, a la altura del hallazgo, dentro de la imagen y sin pisar otro', () => {
+    const limites = { x: 0, y: 0, ancho: 600, alto: 800 };
+    const tam = { ancho: 150, alto: 40 };
+    // Fondo a la derecha: empieza pasado el borde de la mama.
+    const a = cajaTexto([200, 300], [400, 300], true, tam, limites, []);
+    expect(a).toEqual({ x: 412, y: 280, ancho: 150, alto: 40 });
+    // Fondo a la izquierda: termina antes del borde.
+    const b = cajaTexto([400, 300], [250, 300], false, tam, limites, []);
+    expect(b.x + b.ancho).toBe(238);
+    // Sin lugar al costado, queda pegada al borde de la imagen (no se sale).
+    const c = cajaTexto([400, 300], [560, 300], true, tam, limites, []);
+    expect(c.x).toBe(450);
+    // Otro texto a la misma altura: se corre hacia abajo lo justo.
+    const d = cajaTexto([200, 310], [400, 310], true, tam, limites, [a]);
+    expect(d.y).toBeGreaterThanOrEqual(a.y + a.alto + 4);
+    // Arriba del todo: no sube más allá de la imagen.
+    expect(cajaTexto([200, 5], [400, 5], true, tam, limites, []).y).toBe(0);
   });
 
   it('resumen y avisos', () => {
@@ -205,6 +236,9 @@ describe('textos y flechas', () => {
       tipo: 'success',
       mensaje: 'Mamografía: densidad B, 2 marcas para revisar, 1 nueva respecto de la previa.',
     });
+    expect(resumenMama(a, '10/11/2025').mensaje).toBe(
+      'Mamografía: densidad B, 2 marcas para revisar, 1 nueva respecto de la previa del 10/11/2025.'
+    );
     expect(avisoErrorMama(422, { motivo: 'no llegó ninguna vista' })).toBe(
       'No se pudo analizar: no llegó ninguna vista.'
     );

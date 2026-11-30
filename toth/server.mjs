@@ -19,7 +19,10 @@
  *   /api/ia/dxa → el borrador del informe de una densitometría (ia-dxa.mjs)
  *   /api/ia/mama → densidad, hallazgos y lo nuevo respecto de la previa en
  *                  una mamografía (ia-mama.mjs)
- *   /api/*       → relay (con el token), sólo con cookie válida
+ *   /api/*       → relay (con el token), sólo con cookie válida y sólo con
+ *                  los parámetros que la ruta conoce (api-gate.mjs); con un
+ *                  enlace para compartir, además, sólo imágenes de su estudio
+ *                  (instancias.mjs)
  *   /*           → dist/, con fallback a index.html para las rutas de la SPA
  *
  * La autorización es la misma de Mirror: un JWT `scope=view` atado a
@@ -62,7 +65,8 @@ import {
   requestIsHttps,
   verifyLinkToken,
 } from './link-token.mjs';
-import { authorizeApiRequest } from './api-gate.mjs';
+import { authorizeApiRequest, paramsForRelay } from './api-gate.mjs';
+import { crearRegistroDeEstudios, instanciasPedidas } from './instancias.mjs';
 import {
   configIa,
   enviarJson,
@@ -130,6 +134,25 @@ function denied(res, status, mensaje) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify({ error: mensaje }));
 }
+
+// Las imágenes que puede pedir un enlace para compartir (instancias.mjs).
+const estudios = crearRegistroDeEstudios({ bajarManifiesto });
+
+async function bajarManifiesto(client, studyUID) {
+  const url = new URL(`/study/${encodeURIComponent(studyUID)}`, RELAY.origin);
+  url.search = new URLSearchParams({ client, format: 'ohif' }).toString();
+  const r = await fetch(url, {
+    headers: { authorization: `Bearer ${TOKEN}` },
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!r.ok) {
+    throw new Error(`manifiesto de ${studyUID}: ${r.status}`);
+  }
+  return r.json();
+}
+
+// Un manifiesto más grande que esto pasa igual al visor, pero no se guarda.
+const MAX_MANIFIESTO = 32 * 1024 * 1024;
 
 function claimsFor(req) {
   const cookies = parseCookies(req.headers.cookie);
@@ -206,17 +229,19 @@ function openStudy(req, res, params) {
   res.end();
 }
 
-function proxyToRelay(req, res, pathname, search) {
-  const params = new URLSearchParams(search);
+function proxyToRelay(req, res, pathname, pedidos, claims) {
+  // Sólo los parámetros que la ruta conoce (api-gate.mjs): uno que dicom-index
+  // acepte y el visor no mande, como `db_url`, no tiene por qué llegar al nodo.
+  const params = paramsForRelay(pathname, pedidos);
 
   // El manifiesto lleva dentro las URLs de imagen que pedirá el navegador, y
   // tienen que apuntar a este mismo origen, no al relay. Se inyecta acá para
   // que el cliente no tenga que saberlo (ni pueda equivocarse).
   //
-  // Siempre, aunque venga en la query: dicom-index usa el `wado_base` tal
-  // cual, y uno ajeno en un enlace armado haría que el visor mostrara la
-  // metadata real del estudio con los píxeles de otro host.
-  params.delete('wado_base');
+  // Siempre, aunque venga en la query (paramsForRelay ya lo descartó):
+  // dicom-index usa el `wado_base` tal cual, y uno ajeno en un enlace armado
+  // haría que el visor mostrara la metadata real del estudio con los píxeles
+  // de otro host.
   const isManifest = pathname.endsWith('/ohif') || params.get('format') === 'ohif';
   if (isManifest) {
     const origin = PUBLIC_ORIGIN || `https://${req.headers.host ?? ''}`;
@@ -245,6 +270,25 @@ function proxyToRelay(req, res, pathname, search) {
       if (up.headers['content-disposition'])
         headers['content-disposition'] = up.headers['content-disposition'];
       res.writeHead(up.statusCode ?? 502, headers);
+      // Con un enlace para compartir, el manifiesto que va al visor dice
+      // también qué imágenes podrá pedir: se guarda para no bajarlo otra vez.
+      if (isManifest && claims.scope !== 'session' && up.statusCode === 200) {
+        const trozos = [];
+        let largo = 0;
+        up.on('data', trozo => {
+          largo += trozo.length;
+          if (largo <= MAX_MANIFIESTO) trozos.push(trozo);
+        });
+        up.on('end', () => {
+          if (largo > MAX_MANIFIESTO) return;
+          try {
+            const manifiesto = JSON.parse(Buffer.concat(trozos).toString('utf8'));
+            estudios.sembrar(params.get('client'), claims.study_iuid, manifiesto);
+          } catch {
+            // Si no se pudo leer, se baja cuando llegue la primera imagen.
+          }
+        });
+      }
       up.pipe(res);
     }
   );
@@ -409,7 +453,7 @@ function serveStatic(res, pathname) {
   });
 }
 
-function handle(req, res) {
+async function handle(req, res) {
   const { pathname, search } = new URL(req.url, 'http://localhost');
 
   if (pathname === '/healthz') {
@@ -425,10 +469,32 @@ function handle(req, res) {
 
   if (pathname.startsWith('/api/')) {
     const apiPath = pathname.slice(4);
-    const rechazo = authorizeApiRequest(apiPath, new URLSearchParams(search), claimsFor(req));
+    const params = new URLSearchParams(search);
+    const claims = claimsFor(req);
+    const rechazo = authorizeApiRequest(apiPath, params, claims);
     if (rechazo) {
       denied(res, rechazo.status, rechazo.message);
       return;
+    }
+
+    // Un enlace para compartir vale para un estudio: además del studyUID, la
+    // serie y el objeto pedidos tienen que estar en su manifiesto.
+    if (claims.scope !== 'session') {
+      const pedidas = instanciasPedidas(apiPath, params);
+      if (pedidas?.length) {
+        let autorizado;
+        try {
+          autorizado = await estudios.autoriza(params.get('client'), claims.study_iuid, pedidas);
+        } catch (err) {
+          console.error(`${apiPath} → ${err.message}`);
+          denied(res, 502, 'no se pudo verificar la imagen');
+          return;
+        }
+        if (!autorizado) {
+          denied(res, 403, 'el enlace no autoriza esa imagen');
+          return;
+        }
+      }
     }
 
     if (apiPath === '/ia/caderas') {
@@ -456,7 +522,7 @@ function handle(req, res) {
       return analizarIaMama(res, new URLSearchParams(search));
     }
 
-    proxyToRelay(req, res, apiPath, search);
+    proxyToRelay(req, res, apiPath, params, claims);
     return;
   }
 

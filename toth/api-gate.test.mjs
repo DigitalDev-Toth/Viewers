@@ -215,3 +215,67 @@ test('un scope desconocido en los claims se trata como enlace por estudio', () =
     403
   );
 });
+
+// --- Lo que se le reenvía al relay -------------------------------------------
+//
+// UIDs inventados a propósito: estas pruebas no dependen del estudio.
+
+import { paramsForRelay } from './api-gate.mjs';
+
+const UID_INVENTADO = '1.2.840.1.111';
+
+test('/wado reenvía sólo sus parámetros, en el orden en que llegaron', () => {
+  const params = new URLSearchParams({
+    requestType: 'WADO',
+    studyUID: UID_INVENTADO,
+    seriesUID: `${UID_INVENTADO}.1`,
+    objectUID: `${UID_INVENTADO}.1.1`,
+    client: 'demo',
+    contentType: 'application/dicom',
+    transferSyntax: '*',
+    db_url: 'postgresql://atacante.example:443/x',
+    wado_base: 'https://atacante.example',
+    _: '123',
+  });
+  assert.equal(
+    paramsForRelay('/wado', params).toString(),
+    `requestType=WADO&studyUID=${UID_INVENTADO}&seriesUID=${UID_INVENTADO}.1` +
+      `&objectUID=${UID_INVENTADO}.1.1&client=demo&contentType=application%2Fdicom` +
+      '&transferSyntax=*'
+  );
+});
+
+test('/wado deja pasar los parámetros de miniatura, cuadro y PDF', () => {
+  const params = new URLSearchParams({
+    rows: '64',
+    columns: '64',
+    frameNumber: '3',
+    contentType: 'application/pdf',
+  });
+  assert.equal(paramsForRelay('/wado', params).toString(), params.toString());
+});
+
+test('el manifiesto reenvía client y format, y nada más', () => {
+  const params = new URLSearchParams({
+    client: 'demo',
+    format: 'ohif',
+    db_url: 'postgresql://atacante.example:443/x',
+    wado_base: 'https://atacante.example',
+  });
+  assert.equal(
+    paramsForRelay(`/study/${UID_INVENTADO}`, params).toString(),
+    'client=demo&format=ohif'
+  );
+  assert.equal(paramsForRelay(`/study/${UID_INVENTADO}/ohif`, params).toString(), 'client=demo');
+});
+
+test('los nombres se comparan exactos: ni mayúsculas ni variantes', () => {
+  const params = new URLSearchParams({ Client: 'otro', DB_URL: 'x', 'db_url ': 'x', client: 'demo' });
+  assert.equal(paramsForRelay('/wado', params).toString(), 'client=demo');
+});
+
+test('una ruta que no va al relay tal cual no reenvía nada', () => {
+  const params = new URLSearchParams({ client: 'demo', studyUID: UID_INVENTADO });
+  assert.equal(paramsForRelay('/ia/caderas', params).toString(), '');
+  assert.equal(paramsForRelay('/studies', params).toString(), '');
+});

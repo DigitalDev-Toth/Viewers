@@ -25,10 +25,29 @@
 // `previaUID`, las de una previa: ese segundo estudio se compara contra el
 // token igual que el primero (`otrosEstudios`), así que con un enlace para
 // compartir (un solo estudio) no pasa; con el de sesión, sí.
+//
+// Las que van al relay tal cual declaran además `relayParams`: los únicos
+// parámetros que se le reenvían (paramsForRelay). dicom-index aceptaba
+// parámetros que nadie en el visor manda y que no se pueden acotar, como una
+// `db_url` que elegía la base de datos del nodo; lo que no está en la lista
+// no sale de acá. Las de IA no la necesitan: arman su propia URL al relay.
+const WADO_PARAMS = [
+  'requestType',
+  'client',
+  'studyUID',
+  'seriesUID',
+  'objectUID',
+  'contentType',
+  'transferSyntax',
+  'frameNumber',
+  'rows',
+  'columns',
+];
+
 export const API_ROUTES = [
-  { re: /^\/wado$/, studyFrom: 'query' },
-  { re: /^\/study\/([^/]+)$/, studyFrom: 'path' },
-  { re: /^\/study\/([^/]+)\/ohif$/, studyFrom: 'path' },
+  { re: /^\/wado$/, studyFrom: 'query', relayParams: WADO_PARAMS },
+  { re: /^\/study\/([^/]+)$/, studyFrom: 'path', relayParams: ['client', 'format'] },
+  { re: /^\/study\/([^/]+)\/ohif$/, studyFrom: 'path', relayParams: ['client'] },
   { re: /^\/ia\/caderas$/, studyFrom: 'query' },
   { re: /^\/ia\/caderas\/correccion$/, studyFrom: 'query' },
   { re: /^\/ia\/pierna$/, studyFrom: 'query' },
@@ -61,6 +80,22 @@ export function requestedStudy(route, match, params) {
   } catch {
     return null;
   }
+}
+
+/**
+ * La query que se le reenvía al relay: sólo los parámetros que la ruta declara
+ * en `relayParams`, en el orden en que llegaron. Una ruta que no va al relay
+ * tal cual no reenvía ninguno.
+ */
+export function paramsForRelay(apiPath, params) {
+  const permitidos = new Set(matchApiRoute(apiPath)?.route.relayParams ?? []);
+  const salida = new URLSearchParams();
+  for (const [clave, valor] of params) {
+    if (permitidos.has(clave)) {
+      salida.append(clave, valor);
+    }
+  }
+  return salida;
 }
 
 /**

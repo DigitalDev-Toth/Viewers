@@ -635,6 +635,12 @@ describe('los avisos', () => {
     expect(cuadro).not.toContain("'Copiar informe'");
   });
 
+  it('el cuadro no muestra el nombre del modelo ni su licencia', () => {
+    // El modelo sigue viajando (la corrección lo anota), pero no es algo que el radiólogo tenga que leer.
+    const cuadro = fs.readFileSync(path.join(__dirname, 'CuadroEdadOsea.tsx'), 'utf8');
+    expect(cuadro).not.toMatch(/Modelo:|Licencia:|resultado\.licencia|resultado\.modelo/);
+  });
+
   it('el rechazo del servicio (422: el estudio no trae el sexo) muestra su motivo', () => {
     expect(avisoErrorEdadOsea(422, { motivo: 'falta el sexo del paciente' })).toBe(
       'No se puede estimar la edad ósea: falta el sexo del paciente.'

@@ -307,17 +307,6 @@ function Contenido({ resultado, avisar, corregir, alCerrar, hide }: Props) {
             </pre>
           </section>
         )}
-
-        {(resultado.modelo || resultado.licencia) && (
-          <p className="text-muted-foreground text-xs">
-            {[
-              resultado.modelo && `Modelo: ${resultado.modelo}`,
-              resultado.licencia && `Licencia: ${resultado.licencia}`,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
-        )}
       </div>
 
       <div className="flex items-center justify-end gap-2">

@@ -9,7 +9,7 @@
  * (`informarDxa`). En una mamografía, la densidad, los hallazgos de cada vista
  * y lo nuevo respecto de la previa abierta (`medirMama`). En una radiografía de
  * carpo y mano que se reconozca como tal, la edad ósea estimada
- * (`medirEdadOsea`, prototipo).
+ * (`medirEdadOsea`): un pre-informe, no un diagnóstico.
  *
  * Extensión aparte de las otras toth-* porque depende de un servicio externo
  * (el modelo en el Supermicro) y se puede apagar sacándola de la config sin
@@ -41,7 +41,7 @@ const medirButton = {
     icon: 'tool-angle',
     label: 'Medir IA',
     tooltip:
-      'Medir con IA: índice acetabular en una RX de pelvis, eje, mLDFA y MPTA en una telerradiografía de EEII, Cobb en una columna completa, el borrador del informe en una densitometría, densidad y hallazgos en una mamografía, o la edad ósea en una RX de carpo y mano (Mayús + M)',
+      'Medir con IA: índice acetabular en una RX de pelvis, eje, mLDFA y MPTA en una telerradiografía de EEII, Cobb en una columna completa, el borrador del informe en una densitometría, densidad y hallazgos en una mamografía, o el pre-informe de edad ósea en una RX de carpo y mano (Mayús + M)',
     commands: 'medirIA',
     evaluate: 'evaluate.action',
   },

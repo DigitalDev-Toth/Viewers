@@ -1,7 +1,7 @@
 /**
  * «Medir IA» en una radiografía de carpo y mano de un niño: la edad ósea
- * estimada, para la extensión toth-ia. PROTOTIPO: la ruta existe, pero ningún
- * despliegue la configura todavía (ver extensions/toth-ia/README.md).
+ * estimada, para la extensión toth-ia (ver extensions/toth-ia/README.md). Es
+ * un pre-informe: una pre-evaluación no diagnóstica que el radiólogo revisa.
  *
  * Mismo camino que ia-pierna.mjs. El navegador pide
  *
@@ -10,10 +10,11 @@
  * (la misma query que la pierna y la columna) y este proceso:
  *
  *   1. pide al relay el manifiesto del estudio (/study/<studyUID>?client=) y
- *      saca de ahí lo que el modelo necesita además de la imagen: el sexo, la
- *      fecha de nacimiento y la del estudio (`study.patient_sex`,
- *      `study.patient_birth_date`, `study.study_date`) y, de la instancia, su
- *      tamaño y el del píxel (`image_rows`, `image_columns`, `pixel_spacing`).
+ *      saca de ahí lo que el servicio necesita además de la imagen: el sexo
+ *      (`study.patient_sex`), la edad cronológica en meses, que se calcula acá
+ *      con la fecha de nacimiento y la del estudio (`study.patient_birth_date`,
+ *      `study.study_date`), y, de la instancia, su tamaño y el del píxel
+ *      (`image_rows`, `image_columns`, `pixel_spacing`).
  *      Lo que mande el navegador de tamaño y píxel sólo vale si el índice del
  *      centro no lo trae. Si la instancia no es de ese estudio, no sigue: el
  *      sexo y la edad de un paciente no se cruzan con la placa de otro.
@@ -22,7 +23,9 @@
  *   3. se lo pasa al servicio de edad ósea con esos datos en la query.
  *
  * El sexo y las fechas no vienen del navegador, y la fecha de nacimiento no
- * vuelve a él: la respuesta se rearma campo por campo, con el tipo y el rango
+ * sale de este proceso: al servicio va sólo la edad en meses (una fecha de
+ * nacimiento en una URL queda en los registros de cada salto) y al navegador
+ * tampoco vuelve. La respuesta se rearma campo por campo, con el tipo y el rango
  * de cada uno comprobados (`paraElNavegador`), con lo que el cuadro muestra: la
  * edad ósea, la lámina más cercana y las más probables, la edad cronológica,
  * la diferencia en meses y en desviaciones estándar, las 2 DE para la edad, la
@@ -38,8 +41,9 @@
  *
  *   IA_EDADOSEA_URL    sin ella la ruta responde 503. En desarrollo, el
  *                      servicio directo: http://127.0.0.1:8092/ia/edadosea. En
- *                      producción iría por el túnel del relay, como las demás
- *                      (<relay>/ia/edadosea?client=<nodo>): no está conectado.
+ *                      producción va por el túnel del relay, como las demás:
+ *                      <relay>/ia/pierna?client=<nodo>&ia=edadosea (el relay no
+ *                      tiene la ruta propia; ver toth/cloudbuild.yaml).
  *   IA_EDADOSEA_TOKEN  Bearer para ese servicio, como IA_PIERNA_TOKEN.
  */
 
@@ -92,15 +96,30 @@ export function fechaDicom(valor) {
   return existe ? `${m[1]}${m[2]}${m[3]}` : '';
 }
 
+/**
+ * La edad cronológica en meses, con un decimal, entre dos fechas `AAAAMMDD`
+ * (la misma cuenta del servicio: días / 30,4375); null si falta alguna o el
+ * estudio es anterior al nacimiento.
+ */
+export function mesesEntre(nacimiento, fecha) {
+  if (!nacimiento || !fecha) {
+    return null;
+  }
+  const dia = s =>
+    Date.UTC(Number(s.slice(0, 4)), Number(s.slice(4, 6)) - 1, Number(s.slice(6, 8)));
+  const dias = Math.round((dia(fecha) - dia(nacimiento)) / 86_400_000);
+  return dias >= 0 ? Math.round((dias / 30.4375) * 10) / 10 : null;
+}
+
 /** Las series o instancias del manifiesto, vengan como lista o como objeto por UID. */
 const lista = valor =>
   Array.isArray(valor) ? valor : valor && typeof valor === 'object' ? Object.values(valor) : [];
 
 /**
  * Lo que el servicio necesita y está en el manifiesto: el sexo (`F` o `M`; ''
- * si falta o es otro, y entonces el servicio rechaza), las dos fechas y el
- * tamaño de la imagen y del píxel. Devuelve null si la instancia pedida no
- * está en ese estudio.
+ * si falta o es otro, y entonces el servicio rechaza), la edad cronológica en
+ * meses (null si falta una fecha) y el tamaño de la imagen y del píxel.
+ * Devuelve null si la instancia pedida no está en ese estudio.
  *
  * El tamaño y el píxel del índice mandan sobre los del navegador; si el índice
  * no los tiene (instancias indexadas sin geometría, CR sin PixelSpacing),
@@ -124,8 +143,7 @@ export function datosDelManifiesto(manifiesto, pedido) {
   const mm = typeof paso === 'number' && paso > 0.01 && paso <= 2 ? paso : pedido.mm;
   return {
     sexo: SEXOS.has(sexo) ? sexo : '',
-    nacimiento: fechaDicom(estudio.patient_birth_date),
-    fecha: fechaDicom(estudio.study_date),
+    cronologica: mesesEntre(fechaDicom(estudio.patient_birth_date), fechaDicom(estudio.study_date)),
     filas: delIndice ? filas : pedido.filas,
     columnas: delIndice ? columnas : pedido.columnas,
     mm,
@@ -133,17 +151,22 @@ export function datosDelManifiesto(manifiesto, pedido) {
 }
 
 /**
- * La URL del servicio con el sexo y las fechas. Lo demás (el centro, los UID,
- * el tamaño y el píxel) lo agrega el pedido, como en la pierna. Conserva la
- * query que traiga la base: el `client` del túnel es el nodo del relay.
+ * La URL del servicio con el sexo y la edad cronológica en meses. Lo demás (el
+ * centro, los UID, el tamaño y el píxel) lo agrega el pedido, como en la
+ * pierna. Conserva la query que traiga la base (el `client` del túnel es el
+ * nodo del relay, y `ia` su alias), menos lo que es del paciente: ninguna
+ * fecha viaja.
  */
 export function baseConPaciente(base, datos) {
   const url = new URL(base);
-  for (const clave of ['sexo', 'nacimiento', 'fecha']) {
+  for (const clave of ['sexo', 'cronologica', 'nacimiento', 'fecha']) {
     url.searchParams.delete(clave);
-    if (datos[clave]) {
-      url.searchParams.set(clave, datos[clave]);
-    }
+  }
+  if (datos.sexo) {
+    url.searchParams.set('sexo', datos.sexo);
+  }
+  if (typeof datos.cronologica === 'number') {
+    url.searchParams.set('cronologica', String(datos.cronologica));
   }
   return url.toString();
 }

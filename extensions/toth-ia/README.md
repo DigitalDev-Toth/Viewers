@@ -8,8 +8,8 @@ mismo botón mide la pierna o, si la placa es una columna completa de frente,
 el ángulo de Cobb: ver «Pierna completa» y «Columna completa» más abajo. En un
 estudio de densitometría ósea no mide: arma el borrador del informe (ver
 «Densitometría»). En una mamografía, densidad y hallazgos (ver «Mamografía»).
-En una radiografía de carpo y mano, la edad ósea estimada (ver «Edad ósea»;
-prototipo).
+En una radiografía de carpo y mano, el pre-informe de edad ósea (ver «Edad
+ósea»).
 
 ## Cómo funciona
 
@@ -352,23 +352,30 @@ servidor del visor ──POST con todas las vistas juntas──▶ ia-mama (iaTu
   visor en el 3007, abierto con
   `/viewer/dicomjson?url=…/study/<actual>/ohif?client=publico&StudyInstanceUIDs=<actual>,<previa>&hangingProtocolId=@toth/mammo`.
 
-## Edad ósea (prototipo)
+## Edad ósea
 
 ```
 navegador ──/api/ia/edadosea?<query de la pierna>──▶ servidor del visor (toth/ia-edadosea.mjs)
 servidor del visor ──/study/<estudio>?client= (el manifiesto: sexo, fechas, tamaño y píxel)──▶ relay ──▶ dicom-index
 servidor del visor ──/wado (JPEG, ≤2.048 columnas, como la columna)──▶ relay ──▶ dicom-index
-servidor del visor ──POST JPEG, con sexo, nacimiento, fecha, filas, columnas y mm en la query──▶ servicio de edad ósea
+servidor del visor ──POST JPEG, con sexo, edad cronológica en meses, filas, columnas y mm en la query──▶ servicio de edad ósea
                    ◀── la edad ósea en meses, la lámina más cercana y las más probables, la edad cronológica, la
                        diferencia en meses y en DE, las 2 DE para la edad, la advertencia, la región analizada y
                        avisos; o 422 si el estudio no trae el sexo (bajo los 3 años ya no rechaza: avisa)
 ```
 
-- **Es un prototipo en una rama**: ningún despliegue lo configura
-  (`toth/cloudbuild.yaml` no trae `IA_EDADOSEA_URL`) y el servicio es de prueba.
-  Sin la variable, el botón avisa en una placa de mano que la edad ósea no está
-  disponible. El resultado es una **ayuda para el radiólogo**, que mira la placa
-  y decide: el cuadro lo dice siempre.
+- **Es un pre-informe**: el cuadro abre con «Pre-informe · Pre-evaluación no
+  diagnóstica por IA» (`AVISO_PREINFORME` en `edadosea.ts`), antes de cualquier
+  cifra, y el botón dice «Copiar pre-informe». La edad ósea la determina el
+  radiólogo, que mira la placa y deja su valor; lo que deja escrito sirve para
+  reentrenar el modelo.
+- **Despliegue**: `toth/cloudbuild.yaml` pone `IA_EDADOSEA_URL` por el túnel del
+  relay, con `ia=edadosea` sobre `/ia/pierna` (como la columna, la
+  densitometría y la mamografía: el relay no tiene la ruta propia). Sin la
+  variable, el botón avisa en una placa de mano que la edad ósea no está
+  disponible. `toth/Dockerfile` copia `ia-edadosea.mjs` junto a los demás.
+- **La fecha de nacimiento no viaja**: el servidor del visor calcula la edad
+  cronológica en meses (`mesesEntre`) y manda sólo eso y el sexo.
 - **Cuándo es edad ósea** (`esEdadOsea` en `edadosea.ts`): una CR o DX que no es
   una placa alta (esas siguen siendo pierna o columna) y que lo dice en alguna
   parte: `BodyPartExamined` contiene mano, hand, carpo, muñeca o wrist, o la

@@ -17,6 +17,7 @@ import {
   EDAD_MAX_MESES,
   MAX_PROBABLES,
   baseConPaciente,
+  mesesEntre,
   camposRespuesta,
   configIaEdadOsea,
   datosDelManifiesto,
@@ -201,11 +202,23 @@ test('las fechas del manifiesto pasan a AAAAMMDD y lo que no es una fecha se des
   }
 });
 
-test('del manifiesto salen el sexo, las fechas y el tamaño y el píxel de la instancia', () => {
+test('la edad cronológica en meses sale de las dos fechas, con la cuenta del servicio', () => {
+  assert.equal(mesesEntre('20170304', '20260520'), 110.5); // 3.364 días / 30,4375
+  assert.equal(mesesEntre('20260520', '20260520'), 0);
+  assert.equal(mesesEntre('20160229', '20170228'), 12); // 365 días
+  for (const [nacimiento, fecha] of [
+    ['', '20260520'],
+    ['20170304', ''],
+    ['20260521', '20260520'], // un estudio anterior al nacimiento no da edad
+  ]) {
+    assert.equal(mesesEntre(nacimiento, fecha), null, `${nacimiento} ${fecha}`);
+  }
+});
+
+test('del manifiesto salen el sexo, la edad en meses y el tamaño y el píxel de la instancia', () => {
   assert.deepEqual(datosDelManifiesto(manifiesto(), pedidoDe(valido)), {
     sexo: 'F',
-    nacimiento: '20170304',
-    fecha: '20260520',
+    cronologica: 110.5,
     filas: 2494, // los del índice mandan sobre los del navegador
     columnas: 2048,
     mm: 0.143,
@@ -224,8 +237,7 @@ test('lo que el índice no trae queda vacío o como lo mandó el navegador', () 
   );
   assert.deepEqual(d, {
     sexo: '', // ni F ni M: el servicio rechaza y dice por qué
-    nacimiento: '',
-    fecha: '',
+    cronologica: null,
     filas: 2500, // el par entero del navegador: no se mezclan filas de uno y columnas del otro
     columnas: 2000,
     mm: 0.15,
@@ -254,19 +266,31 @@ test('una instancia que no es de ese estudio no se mide', () => {
   assert.equal(datosDelManifiesto(porUid, pedidoDe(valido)).sexo, 'F');
 });
 
-test('la base del servicio lleva el sexo y las fechas, y no arrastra los de otra llamada', () => {
+test('la base del servicio lleva el sexo y la edad en meses, sin fechas ni lo de otra llamada', () => {
   const url = new URL(
-    baseConPaciente('https://relay.example/ia/edadosea?client=nodo&sexo=M&nacimiento=20000101', {
-      sexo: 'F',
-      nacimiento: '',
-      fecha: '20260520',
-    })
+    baseConPaciente(
+      'https://relay.example/ia/pierna?client=nodo&ia=edadosea&sexo=M&nacimiento=20000101&fecha=20200101&cronologica=3',
+      { sexo: 'F', cronologica: 110.5 }
+    )
   );
   assert.deepEqual(Object.fromEntries(url.searchParams), {
     client: 'nodo',
+    ia: 'edadosea', // el alias del túnel se conserva
     sexo: 'F',
-    fecha: '20260520',
+    cronologica: '110.5',
   });
+  // Sin fecha de nacimiento en el estudio no va ninguna edad; con 0 meses, sí.
+  const sin = new URL(
+    baseConPaciente('https://relay.example/ia/edadosea?client=nodo', {
+      sexo: 'M',
+      cronologica: null,
+    })
+  );
+  assert.deepEqual(Object.fromEntries(sin.searchParams), { client: 'nodo', sexo: 'M' });
+  const cero = new URL(
+    baseConPaciente('https://relay.example/ia/edadosea', { sexo: 'M', cronologica: 0 })
+  );
+  assert.equal(cero.searchParams.get('cronologica'), '0');
   assert.equal(rutaManifiesto(pedidoDe(valido)), `/study/${ESTUDIO}?client=centro`);
 });
 
@@ -300,8 +324,7 @@ test('pide el manifiesto y la placa al relay y manda al servicio lo que dice el 
   assert.deepEqual(Object.fromEntries(ia.url.searchParams), {
     client: 'nodo',
     sexo: 'F',
-    nacimiento: '20170304',
-    fecha: '20260520',
+    cronologica: '110.5', // la fecha de nacimiento no viaja: sólo la edad en meses
     centro: 'centro',
     studyUID: ESTUDIO,
     seriesUID: SERIE,
@@ -360,8 +383,9 @@ test('el sexo y las fechas no salen de la query del navegador', async () => {
   const r = await medirEdadOsea(pedidoDe(colado), opciones(d));
   const ia = d.llamadas.at(-1).url.searchParams;
   assert.equal(ia.has('sexo'), false);
-  assert.equal(ia.get('nacimiento'), '20170304');
-  assert.equal(ia.get('fecha'), '20260520');
+  assert.equal(ia.has('nacimiento'), false);
+  assert.equal(ia.has('fecha'), false);
+  assert.equal(ia.get('cronologica'), '110.5'); // la del manifiesto, no la de la query
   assert.equal(ia.has('fotometria'), false); // el servicio de edad ósea no la recibe
   assert.equal(r.body.sexo, undefined);
 });

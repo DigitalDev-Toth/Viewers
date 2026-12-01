@@ -50,7 +50,7 @@
  *
  *   IA_MAMA_URL=http://127.0.0.1:8099/ia/mama (ídem)
  *
- * Y en una RX de carpo y mano (/ia/edadosea, ver ia-edadosea.mjs; prototipo):
+ * Y en una RX de carpo y mano (/ia/edadosea, ver ia-edadosea.mjs):
  *
  *   IA_EDADOSEA_URL=http://127.0.0.1:8092/ia/edadosea (ídem)
  */

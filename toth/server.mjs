@@ -20,7 +20,7 @@
  *   /api/ia/mama → densidad, hallazgos y lo nuevo respecto de la previa en
  *                  una mamografía (ia-mama.mjs)
  *   /api/ia/edadosea, /api/ia/edadosea/correccion → la edad ósea en una RX de
- *                  carpo y mano (ia-edadosea.mjs; prototipo)
+ *                  carpo y mano (ia-edadosea.mjs)
  *   /api/*       → relay (con el token), sólo con cookie válida y sólo con
  *                  los parámetros que la ruta conoce (api-gate.mjs); con un
  *                  enlace para compartir, además, sólo imágenes de su estudio

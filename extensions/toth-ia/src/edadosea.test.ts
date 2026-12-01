@@ -5,6 +5,7 @@ import {
   EDAD_MAX_MESES,
   MAX_PROBABLES,
   aniosYMeses,
+  AVISO_PREINFORME,
   avisoEdadOsea,
   avisoErrorEdadOsea,
   cuerpoCorreccion,
@@ -618,7 +619,20 @@ describe('los avisos', () => {
     expect(conAvisos.mensaje).toContain('avisos');
     const limpio = avisoEdadOsea(resultadoEdadOsea({ ...RESPUESTA, avisos: [] }));
     expect(limpio.tipo).toBe('success');
-    expect(limpio.mensaje).toContain('ayuda');
+    expect(limpio.mensaje).toContain('Pre-informe');
+    expect(limpio.mensaje).toContain('Pre-evaluación no diagnóstica por IA');
+  });
+
+  it('el cuadro abre diciendo que es un pre-informe no diagnóstico', () => {
+    expect(AVISO_PREINFORME.titulo).toBe('Pre-informe');
+    expect(AVISO_PREINFORME.caracter).toBe('Pre-evaluación no diagnóstica por IA');
+    // El cuadro lo muestra antes de cualquier cifra, y el botón no dice «informe» a secas.
+    const cuadro = fs.readFileSync(path.join(__dirname, 'CuadroEdadOsea.tsx'), 'utf8');
+    const aviso = cuadro.indexOf('data-cy="edadosea-preinforme"');
+    expect(aviso).toBeGreaterThan(0);
+    expect(aviso).toBeLessThan(cuadro.indexOf('data-cy="edadosea-estimacion"'));
+    expect(cuadro).toContain('Copiar pre-informe');
+    expect(cuadro).not.toContain("'Copiar informe'");
   });
 
   it('el rechazo del servicio (422: el estudio no trae el sexo) muestra su motivo', () => {

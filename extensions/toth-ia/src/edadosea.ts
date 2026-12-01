@@ -5,15 +5,29 @@
  * el texto del informe y la corrección del radiólogo. Vive aparte para poder
  * probarlo sin Cornerstone ni React.
  *
- * PROTOTIPO. El resultado es una ayuda para el radiólogo, que mira la placa y
- * decide: por eso termina en un cuadro con un campo para dejar su valor, y no
- * en una medición sobre la imagen. El lado del servidor está en
+ * El resultado es un pre-informe, una pre-evaluación no diagnóstica por IA
+ * (`AVISO_PREINFORME`): el radiólogo mira la placa y decide. Por eso termina en
+ * un cuadro con un campo para dejar su valor, y no en una medición sobre la
+ * imagen; lo que deja escrito sirve después para reentrenar el modelo. El lado
+ * del servidor está en
  * `toth/ia-edadosea.mjs`: de ahí salen el sexo y la edad cronológica, que el
  * navegador no manda.
  */
 
 import type { Punto } from './medicion';
 import { esTelerradiografia } from './pierna';
+
+/**
+ * Lo que el cuadro dice arriba de todo y el título con que se abre: lo que
+ * entrega la IA es un pre-informe, no un diagnóstico. Va en un solo lugar para
+ * que el cuadro, su título y el aviso digan lo mismo.
+ */
+export const AVISO_PREINFORME = {
+  titulo: 'Pre-informe',
+  caracter: 'Pre-evaluación no diagnóstica por IA',
+  detalle:
+    'La edad ósea la determina el radiólogo: revisa la placa y corrige el valor antes de informar. Lo que dejes en el campo sirve para reentrenar la IA.',
+} as const;
 
 export type InstanciaEdadOsea = {
   Modality?: string;
@@ -369,7 +383,7 @@ export function avisoEdadOsea(r: ResultadoEdadOsea): {
   tipo: 'success' | 'warning';
   mensaje: string;
 } {
-  const base = `Edad ósea estimada: ${textoEdad(r.edadOseaMeses)}. Es una ayuda: mira la placa y deja tu valor en el cuadro.`;
+  const base = `${AVISO_PREINFORME.titulo} de edad ósea: ${textoEdad(r.edadOseaMeses)}. ${AVISO_PREINFORME.caracter}: mira la placa y deja tu valor en el cuadro.`;
   if (!r.avisos.length) {
     return { tipo: 'success', mensaje: base };
   }

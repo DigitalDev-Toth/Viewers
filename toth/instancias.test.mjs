@@ -63,7 +63,7 @@ test('las rutas de IA de una imagen se leen con el parser de su handler', () => 
     filas: '100',
     columnas: '100',
   });
-  for (const ruta of ['/ia/caderas', '/ia/pierna', '/ia/columna']) {
+  for (const ruta of ['/ia/caderas', '/ia/pierna', '/ia/columna', '/ia/edadosea']) {
     assert.deepEqual(instanciasPedidas(ruta, params), [[SERIE_B, OBJ_B]], ruta);
   }
 });

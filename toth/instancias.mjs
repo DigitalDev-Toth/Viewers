@@ -21,6 +21,7 @@
 import { parsePedido } from './ia-caderas.mjs';
 import { parsePedidoColumna } from './ia-columna.mjs';
 import { parsePedidoDxa } from './ia-dxa.mjs';
+import { parsePedidoEdadOsea } from './ia-edadosea.mjs';
 import { parsePedidoMama } from './ia-mama.mjs';
 import { parsePedidoPierna } from './ia-pierna.mjs';
 
@@ -37,6 +38,7 @@ const PEDIDAS = {
   '/ia/caderas': params => deUno(parsePedido(params).pedido),
   '/ia/pierna': params => deUno(parsePedidoPierna(params).pedido),
   '/ia/columna': params => deUno(parsePedidoColumna(params).pedido),
+  '/ia/edadosea': params => deUno(parsePedidoEdadOsea(params).pedido),
   '/ia/dxa': params => deVarias(parsePedidoDxa(params).pedido?.partes ?? []),
   // La previa es de otro estudio, que un enlace para compartir no autoriza: la
   // compuerta ya la rechaza, y si llegara, acá no estaría en el manifiesto.

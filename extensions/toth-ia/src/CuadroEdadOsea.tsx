@@ -7,12 +7,13 @@
  * derechos de autor y no se muestran), la diferencia con la edad cronológica
  * en meses y en desviaciones estándar, las 2 DE para la edad, los avisos y la
  * advertencia del servicio. Sólo cifras: el cuadro no califica el resultado.
- * PROTOTIPO.
  *
- * Es una ayuda: el radiólogo mira la placa y deja su valor en el campo. Al
+ * Es un PRE-INFORME, una pre-evaluación no diagnóstica por IA, y el cuadro lo
+ * dice arriba, antes de cualquier cifra (`AVISO_PREINFORME`): la edad ósea la
+ * determina el radiólogo, que mira la placa y deja su valor en el campo. Al
  * confirmarlo, la corrección se guarda para entrenar el modelo (si es el mismo
  * valor de la IA, queda como confirmado). La diferencia y el texto de «Copiar
- * informe» siguen al valor que quedó en el campo.
+ * pre-informe» siguen al valor que quedó en el campo.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -20,6 +21,7 @@ import { Button, Input } from '@ohif/ui-next';
 
 import { copiarInforme } from './CuadroBorradorDxa';
 import {
+  AVISO_PREINFORME,
   aniosYMeses,
   diferenciaConCronologica,
   mesesCorreccion,
@@ -126,13 +128,24 @@ function Contenido({ resultado, avisar, corregir, alCerrar, hide }: Props) {
       return;
     }
     setCopiado(true);
-    avisar('success', 'Informe copiado: pégalo en el RIS.');
+    avisar('success', 'Pre-informe copiado: pégalo en el RIS y revísalo antes de firmar.');
   };
 
   return (
     <div className="text-foreground flex w-full min-w-0 flex-col gap-3 text-sm">
-      {/* Lo que puede crecer va en un área con tope de alto: los botones quedan siempre a la vista. */}
-      <div className="flex max-h-[calc(100vh-15rem)] flex-col gap-3 overflow-y-auto pr-1">
+      {/* El aviso va fuera del área que se desplaza: se lee siempre, igual que los botones. */}
+      <div
+        className="rounded border border-yellow-500/70 bg-yellow-500/10 px-3 py-2"
+        role="note"
+        data-cy="edadosea-preinforme"
+      >
+        <div className="font-semibold uppercase tracking-wide">{AVISO_PREINFORME.titulo}</div>
+        <div className="font-semibold">{AVISO_PREINFORME.caracter}</div>
+        <p className="text-muted-foreground mt-1 text-xs leading-5">{AVISO_PREINFORME.detalle}</p>
+      </div>
+
+      {/* Lo que puede crecer va en un área con tope de alto: el aviso y los botones quedan siempre a la vista. */}
+      <div className="flex max-h-[calc(100vh-23rem)] flex-col gap-3 overflow-y-auto pr-1">
         <section data-cy="edadosea-estimacion">
           <div className="text-muted-foreground">Edad ósea estimada por la IA</div>
           <div className="text-xl font-semibold">{textoEdad(resultado.edadOseaMeses)}</div>
@@ -222,9 +235,6 @@ function Contenido({ resultado, avisar, corregir, alCerrar, hide }: Props) {
           </div>
         )}
 
-        <p className="font-semibold">
-          Ayuda para el radiólogo: no decidir solo con este resultado.
-        </p>
         {resultado.advertencia && (
           <p
             className="text-muted-foreground text-xs leading-5"
@@ -285,12 +295,17 @@ function Contenido({ resultado, avisar, corregir, alCerrar, hide }: Props) {
         </section>
 
         {informe && (
-          <pre
-            className="bg-background whitespace-pre-wrap rounded p-3 font-sans text-xs leading-5"
-            data-cy="edadosea-informe"
-          >
-            {informe}
-          </pre>
+          <section>
+            <div className="text-muted-foreground mb-1 text-xs">
+              Texto del pre-informe, con el valor del campo:
+            </div>
+            <pre
+              className="bg-background whitespace-pre-wrap rounded p-3 font-sans text-xs leading-5"
+              data-cy="edadosea-informe"
+            >
+              {informe}
+            </pre>
+          </section>
         )}
 
         {(resultado.modelo || resultado.licencia) && (
@@ -317,7 +332,7 @@ function Contenido({ resultado, avisar, corregir, alCerrar, hide }: Props) {
           disabled={!informe}
           dataCY="edadosea-copiar"
         >
-          {copiado ? 'Copiado' : 'Copiar informe'}
+          {copiado ? 'Copiado' : 'Copiar pre-informe'}
         </Button>
       </div>
     </div>

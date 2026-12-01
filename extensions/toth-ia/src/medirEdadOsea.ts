@@ -2,7 +2,8 @@
  * «Medir IA» en una radiografía de carpo y mano de un niño: pide la edad ósea
  * estimada de la imagen del cuadro activo y la muestra en un cuadro al lado de
  * la placa, con un campo para que el radiólogo deje su valor y un botón que
- * copia el texto del informe. PROTOTIPO.
+ * copia el texto del pre-informe. Lo que muestra es una pre-evaluación no
+ * diagnóstica por IA, y el cuadro lo dice arriba (`AVISO_PREINFORME`).
  *
  * Como en la densitometría, el resultado no son puntos sobre la imagen sino un
  * cuadro; lo único que se dibuja es, como referencia, la región que el modelo
@@ -16,6 +17,7 @@ import { wadouri } from '@cornerstonejs/dicom-image-loader';
 
 import { CuadroEdadOsea } from './CuadroEdadOsea';
 import {
+  AVISO_PREINFORME,
   avisoEdadOsea,
   avisoErrorEdadOsea,
   cuerpoCorreccion,
@@ -173,7 +175,7 @@ export async function medirEdadOsea({ servicesManager }) {
   uiDialogService.hide?.(ID_CUADRO); // volver a apretar el botón reemplaza el cuadro, no lo duplica
   uiDialogService.show({
     id: ID_CUADRO,
-    title: 'Edad ósea: estimación de IA',
+    title: `Edad ósea: ${AVISO_PREINFORME.titulo.toLowerCase()} de IA`,
     content: CuadroEdadOsea,
     contentProps: {
       // Con el mismo id el cuadro se reutiliza: `medicion` hace que su contenido empiece de nuevo.

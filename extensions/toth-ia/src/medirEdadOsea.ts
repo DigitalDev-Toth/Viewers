@@ -141,7 +141,7 @@ export async function medirEdadOsea({ servicesManager }) {
     return;
   }
 
-  // La región que analizó el modelo, sobre la imagen que se midió (aunque el cuadro haya avanzado mientras tanto).
+  // La región que analizó el modelo, sobre la imagen que se midió (aunque el cuadro ya muestre otra).
   // Si algo de esto fallara, el resultado se muestra igual.
   let marca: symbol | undefined;
   try {

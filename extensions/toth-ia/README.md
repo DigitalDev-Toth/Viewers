@@ -359,8 +359,9 @@ navegador ──/api/ia/edadosea?<query de la pierna>──▶ servidor del viso
 servidor del visor ──/study/<estudio>?client= (el manifiesto: sexo, fechas, tamaño y píxel)──▶ relay ──▶ dicom-index
 servidor del visor ──/wado (JPEG, ≤2.048 columnas, como la columna)──▶ relay ──▶ dicom-index
 servidor del visor ──POST JPEG, con sexo, nacimiento, fecha, filas, columnas y mm en la query──▶ servicio de edad ósea
-                   ◀── la edad ósea en meses, la lámina más cercana, la incertidumbre, la edad cronológica,
-                       la región analizada y avisos; o 422 con el motivo (falta el sexo, menor de 3 años…)
+                   ◀── la edad ósea en meses, la lámina más cercana y las más probables, la edad cronológica, la
+                       diferencia en meses y en DE, las 2 DE para la edad, la advertencia, la región analizada y
+                       avisos; o 422 si el estudio no trae el sexo (bajo los 3 años ya no rechaza: avisa)
 ```
 
 - **Es un prototipo en una rama**: ningún despliegue lo configura
@@ -381,31 +382,57 @@ servidor del visor ──POST JPEG, con sexo, nacimiento, fecha, filas, columnas
   `study.study_date`), junto con el tamaño y el píxel de la instancia
   (`image_rows`, `image_columns`, `pixel_spacing`; si el índice no los trae,
   valen los que mandó el navegador). Una instancia que no está en ese
-  manifiesto no se mide. La respuesta vuelve rearmada campo por campo: lo que
-  el cuadro muestra y el sexo con que se estimó; la fecha de nacimiento no
+  manifiesto no se mide. La respuesta vuelve rearmada campo por campo
+  (`camposRespuesta`), cada uno con su tipo y su rango comprobados: los números,
+  finitos y dentro de lo posible; los textos, recortados; las láminas probables,
+  no más de tres, con meses enteros de 0 a 240 y probabilidad de 0 a 1. Pasa lo
+  que el cuadro muestra y el sexo con que se estimó; la fecha de nacimiento no
   vuelve. El servidor no registra esos valores.
-- **El cuadro** (`CuadroEdadOsea`, a la derecha, arrastrable): la edad ósea
-  estimada en años y meses con su incertidumbre, el sexo, la edad cronológica
-  (si el estudio trae las fechas), la lámina más cercana (sólo su edad), la
-  diferencia en meses con signo (ósea − cronológica, con el valor del campo) y
-  los avisos del servicio. No muestra láminas ni imágenes del atlas, que tienen
-  derechos de autor, ni mapas de calor.
+- **El cuadro** (`CuadroEdadOsea`, a la derecha, arrastrable) muestra lo que
+  pidió el radiólogo: la edad ósea (el valor fino del modelo, en años y meses)
+  con su incertidumbre, el sexo, la lámina más cercana, la edad cronológica (si
+  el estudio trae las fechas), la diferencia con ella en meses (ósea −
+  cronológica) y, si el servicio dio las 2 DE para esa edad, también en
+  desviaciones estándar; «2 DE para la edad: N meses»; las dos o tres láminas
+  más probables con su porcentaje, marcadas «(aprox.)» cuando no salen de la
+  distribución del modelo sino de su error de validación (`probables_origen`
+  empieza por «aproximada»); los avisos, y la advertencia del servicio en letra
+  chica. De las láminas sólo va su edad: no se muestran láminas ni imágenes del
+  atlas, que tienen derechos de autor, ni mapas de calor.
+- **Sin calificativos**: ni el cuadro ni el informe dicen si la edad ósea es
+  concordante, adelantada o retrasada, ni nada equivalente. Sólo cifras; la
+  conclusión es del radiólogo. Una prueba lo asegura (`edadosea.test.ts`, «sin
+  calificativos»): revisa el informe y el texto de los archivos del cuadro.
 - **Corrección**: un campo con años y meses, que parte en el valor de la IA.
   «Confirmar» lo manda a `/api/ia/edadosea/correccion` (con la query de la
   medición): `{modelo, edad_ia_meses, edad_meses}`; el servidor agrega el centro
   y los UID y lo pasa al servicio como JSON, por la misma ruta. Confirmar sin
   cambiar el valor también se guarda: es una confirmación. Nunca van datos del
   paciente.
-- **«Copiar informe»** deja en el portapapeles, con el valor que quedó en el
-  campo: «La edad cronológica es de 9 años 6 meses. La edad ósea según los
-  estándares del atlas de Greulich y Pyle es de 9 años 2 meses.» (sin edad
-  cronológica, sólo la segunda frase). **La redacción es provisional**, por
-  confirmar con el radiólogo que pidió la herramienta (`textoInforme`).
+  Con el valor corregido en el campo, la diferencia se recalcula en el
+  navegador: en meses, y en DE como (ósea − cronológica) / (2 DE / 2), con un
+  decimal (`diferenciaConCronologica`). Sin corrección valen las cifras del
+  servicio.
+- **«Copiar informe»** deja en el portapapeles el texto con el formato que
+  pidió el radiólogo, de una a tres líneas y sin conclusión:
+
+  ```
+  Edad ósea (Greulich y Pyle): 9 años 2 meses.
+  Edad cronológica: 9 años 6 meses.
+  2 desviaciones estándar para la edad: 20 meses.
+  ```
+
+  La segunda línea va sólo si hay edad cronológica y la tercera sólo si el
+  servicio dio las 2 DE (redondeadas al entero). Lo arma el navegador
+  (`textoInforme`) y no usa el `informe` del servicio, para que siga al valor
+  que quedó en el campo.
 - **La región** que analizó el modelo se dibuja tenue y punteada mientras el
   cuadro esté abierto (`regionEdadOsea.ts`): no es una medición, como las
   vértebras de la columna.
 - Variables del servidor del visor: `IA_EDADOSEA_URL` (sin ella, 503) e
   `IA_EDADOSEA_TOKEN` (su Bearer), con el mismo estilo que las demás.
+- **Quedan pendientes**: el campo de talla y la talla adulta, el análisis
+  evolutivo con los exámenes previos, y TW3.
 
 ## Probar en local
 

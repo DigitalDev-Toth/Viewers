@@ -21,11 +21,14 @@
  *      columna) y
  *   3. se lo pasa al servicio de edad ósea con esos datos en la query.
  *
- * El sexo y las fechas no vienen del navegador ni vuelven a él: la respuesta
- * se rearma campo por campo con lo que el cuadro muestra (la edad ósea, la
- * lámina más cercana, la edad cronológica en meses, la incertidumbre, la
- * región analizada y los avisos), más el sexo con que se estimó, que el cuadro
- * tiene que decir. Este proceso no escribe nada de eso en sus registros.
+ * El sexo y las fechas no vienen del navegador, y la fecha de nacimiento no
+ * vuelve a él: la respuesta se rearma campo por campo, con el tipo y el rango
+ * de cada uno comprobados (`paraElNavegador`), con lo que el cuadro muestra: la
+ * edad ósea, la lámina más cercana y las más probables, la edad cronológica,
+ * la diferencia en meses y en desviaciones estándar, las 2 DE para la edad, la
+ * incertidumbre, la advertencia, la región analizada y los avisos; más el sexo
+ * con que se estimó, que el cuadro tiene que decir. Este proceso no escribe
+ * nada de eso en sus registros.
  *
  * La corrección del radiólogo (la edad ósea que deja en el cuadro) vuelve por
  *
@@ -45,21 +48,9 @@ import { medirPierna, parsePedidoPierna } from './ia-pierna.mjs';
 export const EDAD_MAX_MESES = 240; // el atlas llega a los 18 o 19 años; holgura para no rechazar de más
 const MODELO_RE = /^[A-Za-z0-9._-]{0,64}$/;
 const SEXOS = new Set(['F', 'M']);
-// Lo que el navegador necesita de la respuesta del servicio. Nada más pasa.
-const CAMPOS_RESPUESTA = [
-  'modelo',
-  'licencia',
-  'edad_osea_meses',
-  'edad_osea',
-  'lamina_meses',
-  'lamina',
-  'incertidumbre_meses',
-  'edad_cronologica_meses',
-  'diferencia_meses',
-  'region',
-  'avisos',
-  'segundos',
-];
+export const MAX_PROBABLES = 3;
+const MAX_AVISOS = 10;
+const CRONOLOGICA_MAX_MESES = 1800; // la mano puede ser de un adulto: el servicio lo dice en un aviso
 
 const falla = (status, motivo) => ({ status, body: { ok: false, motivo } });
 
@@ -157,26 +148,107 @@ export function baseConPaciente(base, datos) {
   return url.toString();
 }
 
+/** Un texto no vacío, recortado a `max` caracteres; undefined si no es un texto. */
+const texto = (valor, max) =>
+  typeof valor === 'string' && valor.trim() ? valor.trim().slice(0, max) : undefined;
+
+/** Un número finito entre `min` y `max`; undefined si no lo es. */
+const numero = (valor, min, max) =>
+  typeof valor === 'number' && Number.isFinite(valor) && valor >= min && valor <= max
+    ? valor
+    : undefined;
+
+const entero = (valor, min, max) => (Number.isInteger(valor) ? numero(valor, min, max) : undefined);
+
+/** Las láminas más probables: hasta tres, cada una con su edad en meses enteros y su probabilidad entre 0 y 1. */
+function probablesDe(valor) {
+  if (!Array.isArray(valor)) {
+    return undefined;
+  }
+  const probables = [];
+  for (const p of valor) {
+    const laminaMeses = entero(p?.lamina_meses, 0, EDAD_MAX_MESES);
+    const probabilidad = numero(p?.probabilidad, 0, 1);
+    if (laminaMeses === undefined || probabilidad === undefined) {
+      continue;
+    }
+    const lamina = texto(p.lamina, 60);
+    probables.push({ lamina_meses: laminaMeses, ...(lamina && { lamina }), probabilidad });
+    if (probables.length === MAX_PROBABLES) {
+      break;
+    }
+  }
+  return probables;
+}
+
+/** [x0, y0, x1, y1] en píxeles del DICOM. */
+function regionDe(valor) {
+  const ok =
+    Array.isArray(valor) &&
+    valor.length === 4 &&
+    valor.every(v => numero(v, -1e5, 1e5) !== undefined);
+  return ok ? [...valor] : undefined;
+}
+
+/**
+ * Los campos de un 200 del servicio que el navegador recibe, cada uno con su
+ * tipo y su rango: lo que no calza no pasa, y lo que no está acá tampoco. La
+ * edad ósea es lo único obligatorio (sin ella devuelve null). Los textos van
+ * recortados; el del informe, además, a tres líneas.
+ */
+export function camposRespuesta(body) {
+  const edadOsea = numero(body?.edad_osea_meses, 0, EDAD_MAX_MESES);
+  if (edadOsea === undefined) {
+    return null;
+  }
+  const informe = texto(body.informe, 600)
+    ?.split('\n')
+    .map(linea => linea.trim().slice(0, 200))
+    .filter(Boolean)
+    .slice(0, 3)
+    .join('\n');
+  const avisos = Array.isArray(body.avisos)
+    ? body.avisos
+        .map(a => texto(a, 300))
+        .filter(Boolean)
+        .slice(0, MAX_AVISOS)
+    : undefined;
+  const campos = {
+    modelo: texto(body.modelo, 64),
+    licencia: texto(body.licencia, 200),
+    edad_osea_meses: edadOsea,
+    edad_osea: texto(body.edad_osea, 60),
+    lamina_meses: entero(body.lamina_meses, 0, EDAD_MAX_MESES),
+    lamina: texto(body.lamina, 60),
+    incertidumbre_meses: numero(body.incertidumbre_meses, 0, EDAD_MAX_MESES),
+    probables: probablesDe(body.probables),
+    probables_origen: texto(body.probables_origen, 80),
+    advertencia: texto(body.advertencia, 300),
+    edad_cronologica_meses: numero(body.edad_cronologica_meses, 0, CRONOLOGICA_MAX_MESES),
+    edad_cronologica: texto(body.edad_cronologica, 60),
+    diferencia_meses: numero(body.diferencia_meses, -CRONOLOGICA_MAX_MESES, CRONOLOGICA_MAX_MESES),
+    dos_de_meses: numero(body.dos_de_meses, 0.01, EDAD_MAX_MESES),
+    diferencia_de: numero(body.diferencia_de, -1000, 1000),
+    informe: informe || undefined,
+    region: regionDe(body.region),
+    avisos,
+    segundos: numero(body.segundos, 0, 3600),
+  };
+  return Object.fromEntries(Object.entries(campos).filter(([, valor]) => valor !== undefined));
+}
+
 /**
  * La respuesta para el navegador, rearmada: de un 200, sólo los campos que el
- * cuadro usa y el sexo con que se estimó; de un 422, sólo el motivo. Lo que
- * falló en el camino ya viene resumido.
+ * cuadro usa (`camposRespuesta`) y el sexo con que se estimó; de un 422, sólo
+ * el motivo. Lo que falló en el camino ya viene resumido.
  */
 export function paraElNavegador({ status, body }, datos) {
   if (status === 200) {
-    if (body?.ok !== true) {
+    const campos = body?.ok === true ? camposRespuesta(body) : null;
+    if (!campos) {
       return falla(502, 'respuesta inválida del servicio de IA');
     }
-    const limpio = { ok: true };
-    for (const campo of CAMPOS_RESPUESTA) {
-      if (body[campo] !== undefined) {
-        limpio[campo] = body[campo];
-      }
-    }
-    if (datos.sexo) {
-      limpio.sexo = datos.sexo;
-    }
-    return { status, body: limpio };
+    return { status, body: { ok: true, ...campos, ...(datos.sexo && { sexo: datos.sexo }) } };
   }
   if (status === 422) {
     const motivo = typeof body?.motivo === 'string' ? body.motivo.slice(0, 500) : '';
@@ -216,10 +288,11 @@ async function bajarManifiesto(pedido, { relayBase, relayToken, fetchImpl, timeo
 
 /**
  * Lee el manifiesto, baja el JPEG y pide la estimación. Devuelve
- * `{ status, body }` para el navegador: 200 con la edad ósea, 422 si el
- * servicio no puede estimarla (falta el sexo, menor de 3 años…: el motivo
- * viene del servicio), 404 si el estudio o la imagen no están, 502/503/504 si
- * falla algo del camino. La bajada del JPEG y el envío son los de la pierna.
+ * `{ status, body }` para el navegador: 200 con la edad ósea (y, si hace
+ * falta, avisos: el servicio ya no rechaza por la edad), 422 si el estudio no
+ * trae el sexo (el motivo viene del servicio), 404 si el estudio o la imagen no
+ * están, 502/503/504 si falla algo del camino. La bajada del JPEG y el envío
+ * son los de la pierna.
  * `fetchImpl` es para los tests.
  */
 export async function medirEdadOsea(

@@ -1,15 +1,18 @@
 /**
  * El cuadro con la edad ósea que estimó la IA en una radiografía de carpo y
- * mano: flota al lado de la placa (se puede arrastrar y no la tapa), con el
- * sexo y la edad cronológica con que se estimó, la lámina del atlas más
- * cercana (sólo su edad: las láminas tienen derechos de autor y no se
- * muestran), la diferencia con la edad cronológica, la incertidumbre y los
- * avisos del servicio. PROTOTIPO.
+ * mano: flota al lado de la placa (se puede arrastrar y no la tapa), con lo
+ * que pidió el radiólogo: la edad ósea (el valor fino del modelo), el sexo y
+ * la edad cronológica con que se estimó, la lámina del atlas más cercana y las
+ * dos o tres más probables con su porcentaje (sólo su edad: las láminas tienen
+ * derechos de autor y no se muestran), la diferencia con la edad cronológica
+ * en meses y en desviaciones estándar, las 2 DE para la edad, los avisos y la
+ * advertencia del servicio. Sólo cifras: el cuadro no califica el resultado.
+ * PROTOTIPO.
  *
  * Es una ayuda: el radiólogo mira la placa y deja su valor en el campo. Al
  * confirmarlo, la corrección se guarda para entrenar el modelo (si es el mismo
- * valor de la IA, queda como confirmado). «Copiar informe» deja en el
- * portapapeles el texto con el valor que quedó en el campo.
+ * valor de la IA, queda como confirmado). La diferencia y el texto de «Copiar
+ * informe» siguen al valor que quedó en el campo.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -18,11 +21,13 @@ import { Button, Input } from '@ohif/ui-next';
 import { copiarInforme } from './CuadroBorradorDxa';
 import {
   aniosYMeses,
-  diferenciaMeses,
+  diferenciaConCronologica,
   mesesCorreccion,
+  textoDe,
   textoDiferencia,
   textoEdad,
   textoInforme,
+  textoPorcentaje,
   type ResultadoEdadOsea,
 } from './edadosea';
 
@@ -66,10 +71,20 @@ function Contenido({ resultado, avisar, corregir, alCerrar, hide }: Props) {
 
   const edadIa = inicial.anios * 12 + inicial.meses;
   const valor = mesesCorreccion(anios, meses); // null mientras el campo no sea una edad
-  const cronologica = resultado.edadCronologicaMeses;
+  const corregida = valor !== null && valor !== edadIa;
   const incertidumbre =
     resultado.incertidumbreMeses === null ? null : Math.round(resultado.incertidumbreMeses);
-  const informe = valor === null ? '' : textoInforme(valor, cronologica);
+  // Sin corrección, la diferencia es la del servicio; con corrección, se recalcula con el valor del campo.
+  const diferencia =
+    valor === null ? null : diferenciaConCronologica(resultado, corregida ? valor : null);
+  const dosDe = resultado.dosDeMeses === null ? null : Math.round(resultado.dosDeMeses);
+  const informe =
+    valor === null
+      ? ''
+      : textoInforme(valor, {
+          edadCronologica: resultado.edadCronologica,
+          dosDeMeses: resultado.dosDeMeses,
+        });
   const sinGuardar =
     valor !== null && valor !== guardada && (valor !== edadIa || guardada !== null);
 
@@ -134,24 +149,64 @@ function Contenido({ resultado, avisar, corregir, alCerrar, hide }: Props) {
         >
           <tbody>
             {resultado.sexo && <Fila nombre="Sexo">{SEXO[resultado.sexo]}</Fila>}
+            {resultado.lamina && <Fila nombre="Lámina más cercana">{resultado.lamina}</Fila>}
             <Fila nombre="Edad cronológica">
-              {cronologica === null ? (
+              {resultado.edadCronologica || (
                 <span className="text-muted-foreground">sin dato en el estudio</span>
-              ) : (
-                textoEdad(cronologica)
               )}
             </Fila>
-            {resultado.lamina && <Fila nombre="Lámina más cercana">{resultado.lamina}</Fila>}
-            {cronologica !== null && (
+            {resultado.edadCronologicaMeses !== null && (
               <Fila nombre="Diferencia (ósea − cronológica)">
-                {valor === null ? '—' : textoDiferencia(diferenciaMeses(valor, cronologica))}
-                {valor !== null && valor !== edadIa && (
+                {diferencia === null ? (
+                  '—'
+                ) : (
+                  <span data-cy="edadosea-diferencia">
+                    {textoDiferencia(diferencia.meses)}
+                    {diferencia.de !== null && ` (${textoDe(diferencia.de)})`}
+                  </span>
+                )}
+                {corregida && (
                   <span className="text-muted-foreground"> con el valor del campo</span>
                 )}
               </Fila>
             )}
+            {dosDe !== null && (
+              <Fila nombre="2 DE para la edad">
+                {dosDe} {dosDe === 1 ? 'mes' : 'meses'}
+              </Fila>
+            )}
           </tbody>
         </table>
+
+        {resultado.probables.length > 0 && (
+          <section data-cy="edadosea-probables">
+            <div className="mb-1">
+              <span className="font-semibold">Láminas más probables</span>
+              {resultado.probablesAproximadas && (
+                <span
+                  className="text-muted-foreground"
+                  title="Aproximadas con el error de validación del modelo"
+                >
+                  {' '}
+                  (aprox.)
+                </span>
+              )}
+            </div>
+            <table className="w-full">
+              <tbody>
+                {resultado.probables.map((p, i) => (
+                  <tr
+                    key={i}
+                    className="border-input border-b last:border-b-0"
+                  >
+                    <td className="py-1 pr-3">{p.lamina}</td>
+                    <td className="py-1 text-right">{textoPorcentaje(p.probabilidad)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
 
         {resultado.avisos.length > 0 && (
           <div
@@ -170,6 +225,14 @@ function Contenido({ resultado, avisar, corregir, alCerrar, hide }: Props) {
         <p className="font-semibold">
           Ayuda para el radiólogo: no decidir solo con este resultado.
         </p>
+        {resultado.advertencia && (
+          <p
+            className="text-muted-foreground text-xs leading-5"
+            data-cy="edadosea-advertencia"
+          >
+            {resultado.advertencia}
+          </p>
+        )}
 
         <section className="border-input rounded border px-3 py-2">
           <div className="mb-2 font-semibold">Edad ósea para el informe</div>

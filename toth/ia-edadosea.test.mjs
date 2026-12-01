@@ -15,7 +15,9 @@ import { authorizeApiRequest } from './api-gate.mjs';
 import { guardarCorreccion } from './ia-caderas.mjs';
 import {
   EDAD_MAX_MESES,
+  MAX_PROBABLES,
   baseConPaciente,
+  camposRespuesta,
   configIaEdadOsea,
   datosDelManifiesto,
   fechaDicom,
@@ -74,17 +76,30 @@ const manifiesto = ({ estudio = {}, instancia = {} } = {}) => ({
   ],
 });
 
+// Una respuesta 200 del servicio con todos los campos del contrato. Valores inventados.
 const EDAD = {
   ok: true,
   modelo: 'edadosea-prueba',
   licencia: 'licencia-de-prueba',
-  edad_osea_meses: 110,
+  edad_osea_meses: 110.4,
   edad_osea: '9 años 2 meses',
   lamina_meses: 106,
   lamina: '8 años 10 meses',
   incertidumbre_meses: 9,
-  edad_cronologica_meses: 110,
-  diferencia_meses: 0,
+  probables: [
+    { lamina_meses: 106, lamina: '8 años 10 meses', probabilidad: 0.46 },
+    { lamina_meses: 120, lamina: '10 años', probabilidad: 0.31 },
+    { lamina_meses: 94, lamina: '7 años 10 meses', probabilidad: 0.12 },
+  ],
+  probables_origen: 'distribución del modelo',
+  advertencia: 'advertencia de prueba',
+  edad_cronologica_meses: 114,
+  edad_cronologica: '9 años 6 meses',
+  diferencia_meses: -3.6,
+  dos_de_meses: 20.46,
+  diferencia_de: -0.4,
+  informe:
+    'Edad ósea (Greulich y Pyle): 9 años 2 meses.\nEdad cronológica: 9 años 6 meses.\n2 desviaciones estándar para la edad: 20 meses.',
   region: [120, 80, 1900, 2400],
   avisos: ['aviso de prueba'],
   segundos: 0.4,
@@ -351,7 +366,7 @@ test('el sexo y las fechas no salen de la query del navegador', async () => {
   assert.equal(r.body.sexo, undefined);
 });
 
-test('el rechazo del servicio (422) llega al navegador sólo con su motivo', async () => {
+test('el rechazo del servicio (422: falta el sexo) llega al navegador sólo con su motivo', async () => {
   const motivo = 'falta el sexo del paciente';
   const d = dobleFetch({ ia: () => respuesta(422, { ok: false, motivo, sexo: 'F', otro: 1 }) });
   assert.deepEqual(await medirEdadOsea(pedidoDe(valido), opciones(d)), {
@@ -447,6 +462,150 @@ test('sin IA_EDADOSEA_URL responde 503 sin pedir nada', async () => {
 test('la respuesta rearmada no inventa campos que el servicio no mandó', () => {
   const minimo = { ok: true, modelo: 'm', edad_osea_meses: 96 };
   assert.deepEqual(paraElNavegador({ status: 200, body: minimo }, { sexo: '' }).body, minimo);
+  assert.deepEqual(camposRespuesta({ edad_osea_meses: 96 }), { edad_osea_meses: 96 });
+});
+
+// ── los campos de la respuesta, uno por uno ────────────────────────────────
+
+test('todos los campos del contrato pasan con sus valores', () => {
+  const { ok: _, ...campos } = EDAD;
+  assert.deepEqual(camposRespuesta(EDAD), campos);
+  assert.deepEqual(Object.keys(camposRespuesta(EDAD)), Object.keys(campos)); // y en el mismo orden
+});
+
+test('sin una edad ósea válida no hay respuesta que mostrar: 502', async () => {
+  for (const edad_osea_meses of [undefined, null, '110', -1, EDAD_MAX_MESES + 1, NaN, Infinity]) {
+    assert.equal(camposRespuesta({ ...EDAD, edad_osea_meses }), null, String(edad_osea_meses));
+  }
+  assert.equal(camposRespuesta(null), null);
+  const { edad_osea_meses: _, ...sinEdad } = EDAD;
+  const d = dobleFetch({ ia: () => respuesta(200, sinEdad) });
+  assert.deepEqual(await medirEdadOsea(pedidoDe(valido), opciones(d)), {
+    status: 502,
+    body: { ok: false, motivo: 'respuesta inválida del servicio de IA' },
+  });
+});
+
+test('un campo que no tiene su tipo o su rango no pasa, y los demás sí', () => {
+  const fuera = {
+    modelo: 7,
+    licencia: '',
+    edad_osea: ['9 años'],
+    lamina_meses: 106.5, // la lámina es un entero de meses
+    lamina: null,
+    incertidumbre_meses: -1,
+    probables: 'tres',
+    probables_origen: {},
+    advertencia: 300,
+    edad_cronologica_meses: 5000,
+    edad_cronologica: 114,
+    diferencia_meses: '-4',
+    dos_de_meses: 0,
+    diferencia_de: Infinity,
+    informe: ['Edad ósea'],
+    region: [1, 2, 3],
+    avisos: 'uno',
+    segundos: NaN,
+  };
+  assert.deepEqual(camposRespuesta({ ...EDAD, ...fuera }), { edad_osea_meses: 110.4 });
+  for (const [campo, valor] of Object.entries(fuera)) {
+    const { [campo]: _, ...resto } = camposRespuesta(EDAD);
+    assert.deepEqual(camposRespuesta({ ...EDAD, [campo]: valor }), resto, campo);
+  }
+  for (const [campo, valor] of [
+    ['lamina_meses', EDAD_MAX_MESES + 1],
+    ['lamina_meses', -1],
+    ['incertidumbre_meses', NaN],
+    ['dos_de_meses', -20],
+    ['dos_de_meses', 1e9],
+    ['diferencia_de', NaN],
+    ['region', [1, 2, 3, Infinity]],
+    ['region', [1, 2, 3, '4']],
+  ]) {
+    assert.equal(Object.hasOwn(camposRespuesta({ ...EDAD, [campo]: valor }), campo), false, campo);
+  }
+});
+
+test('las láminas probables: no más de tres, con meses enteros y probabilidad entre 0 y 1', () => {
+  const de = probables => camposRespuesta({ ...EDAD, probables }).probables;
+  assert.deepEqual(de(EDAD.probables), EDAD.probables);
+  assert.deepEqual(de([]), []);
+  const cuatro = [...EDAD.probables, { lamina_meses: 132, lamina: '11 años', probabilidad: 0.05 }];
+  assert.deepEqual(de(cuatro), EDAD.probables);
+  assert.equal(de(cuatro).length, MAX_PROBABLES);
+  assert.deepEqual(
+    de([
+      { lamina_meses: 106.5, lamina: 'meses con decimales', probabilidad: 0.5 },
+      { lamina_meses: EDAD_MAX_MESES + 1, lamina: 'fuera del atlas', probabilidad: 0.5 },
+      { lamina_meses: -1, lamina: 'negativa', probabilidad: 0.5 },
+      { lamina_meses: '106', lamina: 'meses como texto', probabilidad: 0.5 },
+      { lamina_meses: 106, lamina: 'más de uno', probabilidad: 1.01 },
+      { lamina_meses: 106, lamina: 'menos de cero', probabilidad: -0.01 },
+      { lamina_meses: 106, lamina: 'no es un número', probabilidad: NaN },
+      { lamina: 'sin meses', probabilidad: 0.5 },
+      null,
+      'x',
+      // Las que valen: sin nombre, con uno larguísimo y con campos de más (que no pasan).
+      { lamina_meses: 0, probabilidad: 0 },
+      { lamina_meses: EDAD_MAX_MESES, lamina: ` ${'x'.repeat(100)} `, probabilidad: 1 },
+      { lamina_meses: 94, lamina: '7 años 10 meses', probabilidad: 0.12, nacimiento: '20170304' },
+    ]),
+    [
+      { lamina_meses: 0, probabilidad: 0 },
+      { lamina_meses: EDAD_MAX_MESES, lamina: 'x'.repeat(60), probabilidad: 1 },
+      { lamina_meses: 94, lamina: '7 años 10 meses', probabilidad: 0.12 },
+    ]
+  );
+});
+
+test('los textos van recortados: la advertencia a 300, el informe a tres líneas, los avisos a diez', () => {
+  const largo = camposRespuesta({
+    ...EDAD,
+    modelo: 'm'.repeat(200),
+    licencia: 'l'.repeat(500),
+    edad_osea: 'e'.repeat(200),
+    lamina: 'x'.repeat(200),
+    probables_origen: 'aproximada con el error de validación' + ' '.repeat(3) + 'y'.repeat(200),
+    advertencia: `  ${'a'.repeat(400)}  `,
+    edad_cronologica: 'c'.repeat(200),
+    informe: ['uno', '', '  dos  ', 'tres', 'cuatro', 'z'.repeat(300)].join('\n'),
+    avisos: [...Array.from({ length: 12 }, (_, i) => `aviso ${i}`), 7, '', 'v'.repeat(500)],
+  });
+  assert.equal(largo.modelo.length, 64);
+  assert.equal(largo.licencia.length, 200);
+  assert.equal(largo.edad_osea.length, 60);
+  assert.equal(largo.lamina.length, 60);
+  assert.equal(largo.probables_origen.length, 80);
+  assert.match(largo.probables_origen, /^aproximada/); // el navegador lo marca por cómo empieza
+  assert.equal(largo.advertencia, 'a'.repeat(300));
+  assert.equal(largo.edad_cronologica.length, 60);
+  assert.equal(largo.informe, 'uno\ndos\ntres');
+  assert.equal(largo.avisos.length, 10);
+  assert.deepEqual(largo.avisos.slice(0, 2), ['aviso 0', 'aviso 1']);
+  const linea = camposRespuesta({ ...EDAD, informe: 'z'.repeat(900) }).informe;
+  assert.equal(linea.length, 200);
+  assert.equal(Object.hasOwn(camposRespuesta({ ...EDAD, informe: ' \n ' }), 'informe'), false);
+  assert.deepEqual(camposRespuesta({ ...EDAD, avisos: [] }).avisos, []);
+});
+
+test('bajo los 3 años el servicio ya no rechaza: el 200 pasa con su aviso', async () => {
+  const lactante = {
+    ...EDAD,
+    edad_osea_meses: 15.2,
+    edad_osea: '1 año 3 meses',
+    lamina_meses: 15,
+    lamina: '1 año 3 meses',
+    edad_cronologica_meses: 14,
+    edad_cronologica: '1 año 2 meses',
+    diferencia_meses: 1.2,
+    dos_de_meses: 4.2,
+    diferencia_de: 0.6,
+    avisos: ['aviso de prueba para menores de 3 años'],
+  };
+  const d = dobleFetch({ ia: () => respuesta(200, lactante) });
+  const r = await medirEdadOsea(pedidoDe(valido), opciones(d));
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { ...lactante, sexo: 'F' });
 });
 
 // ── la corrección ──────────────────────────────────────────────────────────

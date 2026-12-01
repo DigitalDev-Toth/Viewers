@@ -24,7 +24,9 @@
 // /ia/mama (ia-mama.mjs) pide las vistas de su estudio y, si se manda
 // `previaUID`, las de una previa: ese segundo estudio se compara contra el
 // token igual que el primero (`otrosEstudios`), así que con un enlace para
-// compartir (un solo estudio) no pasa; con el de sesión, sí.
+// compartir (un solo estudio) no pasa; con el de sesión, sí. /ia/edadosea
+// (ia-edadosea.mjs) pide además el manifiesto de ese mismo estudio, para el
+// sexo y la edad: se acota igual, y su corrección lleva la query de la medición.
 //
 // Las que van al relay tal cual declaran además `relayParams`: los únicos
 // parámetros que se le reenvían (paramsForRelay). dicom-index aceptaba
@@ -56,6 +58,8 @@ export const API_ROUTES = [
   { re: /^\/ia\/columna\/correccion$/, studyFrom: 'query' },
   { re: /^\/ia\/dxa$/, studyFrom: 'query' },
   { re: /^\/ia\/mama$/, studyFrom: 'query', otrosEstudios: ['previaUID'] },
+  { re: /^\/ia\/edadosea$/, studyFrom: 'query' },
+  { re: /^\/ia\/edadosea\/correccion$/, studyFrom: 'query' },
 ];
 
 export function matchApiRoute(apiPath) {

@@ -17,7 +17,7 @@ type Instancia = {
   PhotometricInterpretation?: string;
   PixelSpacing?: number[] | string;
 };
-export type Ruta = 'caderas' | 'pierna' | 'columna';
+export type Ruta = 'caderas' | 'pierna' | 'columna' | 'edadosea';
 
 /** El tamaño del píxel (mm, filas) del DICOM, venga como lista o como texto `a\b`. */
 export function mmPorPixel(instancia: Instancia | undefined): number | null {
@@ -28,10 +28,10 @@ export function mmPorPixel(instancia: Instancia | undefined): number | null {
 }
 
 /**
- * La URL de /ia/caderas (o /ia/pierna, o /ia/columna) para esta imagen, o null
- * si no viene del WADO del centro. Las de pierna y columna llevan además el
- * tamaño del píxel (`mm`): el modelo de la pierna recorta cada articulación en
- * milímetros.
+ * La URL de /ia/caderas (o /ia/pierna, /ia/columna o /ia/edadosea) para esta
+ * imagen, o null si no viene del WADO del centro. Todas menos la de caderas
+ * llevan además el tamaño del píxel (`mm`): el modelo de la pierna recorta
+ * cada articulación en milímetros.
  *
  * El imageId del manifiesto de dicom-index es
  * `dicomweb:<wado_base>/wado?requestType=WADO&studyUID=…&seriesUID=…&objectUID=…&client=…`,
@@ -245,7 +245,10 @@ export function caderaDeLaIzquierda(orientacion: string | undefined): 'derecha' 
  */
 export function urlCorreccion(urlMedicion: string): string {
   const url = new URL(urlMedicion);
-  url.pathname = url.pathname.replace(/\/ia\/(caderas|pierna|columna)$/, '/ia/$1/correccion');
+  url.pathname = url.pathname.replace(
+    /\/ia\/(caderas|pierna|columna|edadosea)$/,
+    '/ia/$1/correccion'
+  );
   return url.toString();
 }
 

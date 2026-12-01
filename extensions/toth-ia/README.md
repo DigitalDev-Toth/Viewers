@@ -7,7 +7,9 @@ telerradiografía de EEII (una placa al menos 1,8 veces más alta que ancha) el
 mismo botón mide la pierna o, si la placa es una columna completa de frente,
 el ángulo de Cobb: ver «Pierna completa» y «Columna completa» más abajo. En un
 estudio de densitometría ósea no mide: arma el borrador del informe (ver
-«Densitometría»).
+«Densitometría»). En una mamografía, densidad y hallazgos (ver «Mamografía»).
+En una radiografía de carpo y mano, la edad ósea estimada (ver «Edad ósea»;
+prototipo).
 
 ## Cómo funciona
 
@@ -350,6 +352,61 @@ servidor del visor ──POST con todas las vistas juntas──▶ ia-mama (iaTu
   visor en el 3007, abierto con
   `/viewer/dicomjson?url=…/study/<actual>/ohif?client=publico&StudyInstanceUIDs=<actual>,<previa>&hangingProtocolId=@toth/mammo`.
 
+## Edad ósea (prototipo)
+
+```
+navegador ──/api/ia/edadosea?<query de la pierna>──▶ servidor del visor (toth/ia-edadosea.mjs)
+servidor del visor ──/study/<estudio>?client= (el manifiesto: sexo, fechas, tamaño y píxel)──▶ relay ──▶ dicom-index
+servidor del visor ──/wado (JPEG, ≤2.048 columnas, como la columna)──▶ relay ──▶ dicom-index
+servidor del visor ──POST JPEG, con sexo, nacimiento, fecha, filas, columnas y mm en la query──▶ servicio de edad ósea
+                   ◀── la edad ósea en meses, la lámina más cercana, la incertidumbre, la edad cronológica,
+                       la región analizada y avisos; o 422 con el motivo (falta el sexo, menor de 3 años…)
+```
+
+- **Es un prototipo en una rama**: ningún despliegue lo configura
+  (`toth/cloudbuild.yaml` no trae `IA_EDADOSEA_URL`) y el servicio es de prueba.
+  Sin la variable, el botón avisa en una placa de mano que la edad ósea no está
+  disponible. El resultado es una **ayuda para el radiólogo**, que mira la placa
+  y decide: el cuadro lo dice siempre.
+- **Cuándo es edad ósea** (`esEdadOsea` en `edadosea.ts`): una CR o DX que no es
+  una placa alta (esas siguen siendo pierna o columna) y que lo dice en alguna
+  parte: `BodyPartExamined` contiene mano, hand, carpo, muñeca o wrist, o la
+  descripción del estudio o de la serie contiene «edad ósea» o «carpo». En los
+  estudios reales las descripciones vienen vacías o «NA» casi siempre y la parte
+  del cuerpo no es fiable: si nada lo dice, el botón va a caderas como antes. El
+  manifiesto del visor no trae `BodyPartExamined`: se lee del archivo ya bajado
+  (`parteDelCuerpo`). El comando `medirEdadOsea` existe suelto para forzarlo.
+- **El sexo y la edad los pone el servidor del visor**, no el navegador: salen
+  del manifiesto del estudio (`study.patient_sex`, `study.patient_birth_date`,
+  `study.study_date`), junto con el tamaño y el píxel de la instancia
+  (`image_rows`, `image_columns`, `pixel_spacing`; si el índice no los trae,
+  valen los que mandó el navegador). Una instancia que no está en ese
+  manifiesto no se mide. La respuesta vuelve rearmada campo por campo: lo que
+  el cuadro muestra y el sexo con que se estimó; la fecha de nacimiento no
+  vuelve. El servidor no registra esos valores.
+- **El cuadro** (`CuadroEdadOsea`, a la derecha, arrastrable): la edad ósea
+  estimada en años y meses con su incertidumbre, el sexo, la edad cronológica
+  (si el estudio trae las fechas), la lámina más cercana (sólo su edad), la
+  diferencia en meses con signo (ósea − cronológica, con el valor del campo) y
+  los avisos del servicio. No muestra láminas ni imágenes del atlas, que tienen
+  derechos de autor, ni mapas de calor.
+- **Corrección**: un campo con años y meses, que parte en el valor de la IA.
+  «Confirmar» lo manda a `/api/ia/edadosea/correccion` (con la query de la
+  medición): `{modelo, edad_ia_meses, edad_meses}`; el servidor agrega el centro
+  y los UID y lo pasa al servicio como JSON, por la misma ruta. Confirmar sin
+  cambiar el valor también se guarda: es una confirmación. Nunca van datos del
+  paciente.
+- **«Copiar informe»** deja en el portapapeles, con el valor que quedó en el
+  campo: «La edad cronológica es de 9 años 6 meses. La edad ósea según los
+  estándares del atlas de Greulich y Pyle es de 9 años 2 meses.» (sin edad
+  cronológica, sólo la segunda frase). **La redacción es provisional**, por
+  confirmar con el radiólogo que pidió la herramienta (`textoInforme`).
+- **La región** que analizó el modelo se dibuja tenue y punteada mientras el
+  cuadro esté abierto (`regionEdadOsea.ts`): no es una medición, como las
+  vértebras de la columna.
+- Variables del servidor del visor: `IA_EDADOSEA_URL` (sin ella, 503) e
+  `IA_EDADOSEA_TOKEN` (su Bearer), con el mismo estilo que las demás.
+
 ## Probar en local
 
 ```bash
@@ -376,6 +433,12 @@ Para la densitometría hay estudios ficticios de los dos tipos (páginas como la
 Radymed): `iaTunning/scripts/mac/dxa_prueba_local.sh` levanta el índice de juguete, el servicio y este proxy, y su
 docstring y el de `indice_dxa.py` traen las direcciones (entradas `dxa-prueba-servicios` y `ohif-toth-dxa` de
 `iaTunning/.claude/launch.json`, 2026-11-23).
+
+Para la edad ósea, el proxy con `IA_EDADOSEA_URL=http://127.0.0.1:8092/ia/edadosea` (más `RELAY_BASE`, `PROXY_PORT` y
+`ALLOWED_ORIGIN`, como en las pruebas de arriba). El índice de juguete tiene que servir, además del manifiesto para el
+visor y el JPEG, el manifiesto del estudio en `/study/<uid>?client=` con la forma de dicom-index (`study` con el sexo y
+las fechas; `series[].instances[]` con `sop_iuid`, `image_rows`, `image_columns` y `pixel_spacing`): los índices de
+juguete que hay hoy no lo tienen.
 
 Tests: `node --test toth/*.test.mjs` y `npx jest` en esta carpeta (`cobb.test.ts` carga Cornerstone).
 

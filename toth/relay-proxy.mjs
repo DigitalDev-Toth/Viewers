@@ -49,6 +49,10 @@
  * Y en una mamografía (/ia/mama, ver ia-mama.mjs):
  *
  *   IA_MAMA_URL=http://127.0.0.1:8099/ia/mama (ídem)
+ *
+ * Y en una RX de carpo y mano (/ia/edadosea, ver ia-edadosea.mjs; prototipo):
+ *
+ *   IA_EDADOSEA_URL=http://127.0.0.1:8092/ia/edadosea (ídem)
  */
 
 import crypto from 'node:crypto';
@@ -72,6 +76,12 @@ import {
   parsePedidoColumna,
 } from './ia-columna.mjs';
 import { configIaDxa, informarDxa, parsePedidoDxa } from './ia-dxa.mjs';
+import {
+  configIaEdadOsea,
+  medirEdadOsea,
+  parseCorreccionEdadOsea,
+  parsePedidoEdadOsea,
+} from './ia-edadosea.mjs';
 import { analizarMama, configIaMama, parsePedidoMama } from './ia-mama.mjs';
 import {
   configIaPierna,
@@ -129,6 +139,8 @@ const ALLOWED = [
   /^\/ia\/columna\/correccion$/,
   /^\/ia\/dxa$/,
   /^\/ia\/mama$/,
+  /^\/ia\/edadosea$/,
+  /^\/ia\/edadosea\/correccion$/,
 ];
 
 if (!TOKEN && RELAY.protocol === 'https:') {
@@ -251,6 +263,41 @@ const server = http.createServer((req, res) => {
     analizarMama(pedido, { relayBase: RELAY.origin, relayToken: TOKEN, ...configIaMama() }).then(r =>
       enviarJson(res, r, cors)
     );
+    return;
+  }
+
+  if (pathname === '/ia/edadosea') {
+    const { pedido, status, message } = parsePedidoEdadOsea(params);
+    const cors = { 'Access-Control-Allow-Origin': ORIGIN };
+    if (!pedido) {
+      enviarJson(res, { status, body: { ok: false, motivo: message } }, cors);
+      return;
+    }
+    medirEdadOsea(pedido, {
+      relayBase: RELAY.origin,
+      relayToken: TOKEN,
+      ...configIaEdadOsea(),
+    }).then(r => enviarJson(res, r, cors));
+    return;
+  }
+
+  if (pathname === '/ia/edadosea/correccion') {
+    const cors = { 'Access-Control-Allow-Origin': ORIGIN };
+    leerCuerpo(req)
+      .catch(() => null)
+      .then(texto => {
+        const { pedido, correccion, status, message } =
+          texto === null
+            ? { status: 413, message: 'corrección demasiado grande' }
+            : parseCorreccionEdadOsea(params, texto);
+        if (!correccion) {
+          enviarJson(res, { status, body: { ok: false, motivo: message } }, cors);
+          return;
+        }
+        guardarCorreccion(pedido, correccion, configIaEdadOsea()).then(r =>
+          enviarJson(res, r, cors)
+        );
+      });
     return;
   }
 

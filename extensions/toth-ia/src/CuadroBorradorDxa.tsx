@@ -30,12 +30,15 @@ type Props = {
   hide?: () => void;
 };
 
+/** Lo que se copia: el texto y, si hay, su versión con tablas. El cuadro de la edad ósea copia sólo texto. */
+type Copiable = Pick<BorradorDxa, 'informe' | 'informeHtml'>;
+
 /**
  * El camino antiguo de copiar, para cuando el navegador no da permiso a la API nueva: se pide un «copiar» normal y,
  * al dispararse, se pone en el portapapeles lo que se quiere (con tablas y en texto plano). El HTML nunca entra al
  * documento.
  */
-function copiarPorEvento(b: BorradorDxa): boolean {
+function copiarPorEvento(b: Copiable): boolean {
   let puesto = false;
   const alCopiar = (e: ClipboardEvent) => {
     if (!e.clipboardData) {
@@ -59,7 +62,7 @@ function copiarPorEvento(b: BorradorDxa): boolean {
 }
 
 /** Copia el informe con tablas (HTML) y en texto plano a la vez; si el navegador no deja, sólo el texto. */
-export async function copiarInforme(b: BorradorDxa): Promise<'tablas' | 'texto' | null> {
+export async function copiarInforme(b: Copiable): Promise<'tablas' | 'texto' | null> {
   const conTablas = b.informeHtml ? 'tablas' : 'texto';
   try {
     if (b.informeHtml && typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {

@@ -7,7 +7,9 @@
  * (`medirAlta`); lo demás va a caderas. En un estudio de densitometría ósea no
  * mide: arma el borrador del informe con lo que mandó el densitómetro
  * (`informarDxa`). En una mamografía, la densidad, los hallazgos de cada vista
- * y lo nuevo respecto de la previa abierta (`medirMama`).
+ * y lo nuevo respecto de la previa abierta (`medirMama`). En una radiografía de
+ * carpo y mano que se reconozca como tal, la edad ósea estimada
+ * (`medirEdadOsea`, prototipo).
  *
  * Extensión aparte de las otras toth-* porque depende de un servicio externo
  * (el modelo en el Supermicro) y se puede apagar sacándola de la config sin
@@ -23,6 +25,7 @@ import { escucharHilgenreiner } from './hilgenreiner';
 import { id } from './id.js';
 import { informarDxa, instanciasDelEstudioActivo } from './informarDxa';
 import { medirAlta } from './medirColumna';
+import { esEdadOseaActiva, medirEdadOsea } from './medirEdadOsea';
 import { medirIndiceAcetabular } from './medirIndiceAcetabular';
 import { esMamografiaActiva, medirMama } from './medirMama';
 import { medirPierna } from './medirPierna';
@@ -38,7 +41,7 @@ const medirButton = {
     icon: 'tool-angle',
     label: 'Medir IA',
     tooltip:
-      'Medir con IA: índice acetabular en una RX de pelvis, eje, mLDFA y MPTA en una telerradiografía de EEII, Cobb en una columna completa, el borrador del informe en una densitometría, o densidad y hallazgos en una mamografía (Mayús + M)',
+      'Medir con IA: índice acetabular en una RX de pelvis, eje, mLDFA y MPTA en una telerradiografía de EEII, Cobb en una columna completa, el borrador del informe en una densitometría, densidad y hallazgos en una mamografía, o la edad ósea en una RX de carpo y mano (Mayús + M)',
     commands: 'medirIA',
     evaluate: 'evaluate.action',
   },
@@ -46,7 +49,8 @@ const medirButton = {
 
 /**
  * El borrador del informe si el estudio del cuadro activo es una densitometría (se mira el estudio y no la imagen:
- * puede estar abierto un PDF); columna o pierna si la imagen es una placa alta; si no, caderas.
+ * puede estar abierto un PDF); el análisis si es una mamografía; columna o pierna si la imagen es una placa alta; la
+ * edad ósea si es una CR o DX que se reconoce como carpo y mano (`esEdadOsea`); si no, caderas.
  */
 function medirIA({ servicesManager }) {
   const { viewportGridService, cornerstoneViewportService } = servicesManager.services;
@@ -74,9 +78,17 @@ function medirIA({ servicesManager }) {
   );
   const imageId: string | undefined = viewport?.getCurrentImageId?.();
   const instancia = imageId ? metaData.get('instance', imageId) : undefined;
-  return esTelerradiografia(instancia)
-    ? medirAlta({ servicesManager })
-    : medirIndiceAcetabular({ servicesManager });
+  if (esTelerradiografia(instancia)) {
+    return medirAlta({ servicesManager });
+  }
+  // Si reconocer la placa de edad ósea fallara por lo que sea, queda lo de siempre: caderas.
+  let edadOsea = false;
+  try {
+    edadOsea = esEdadOseaActiva(imageId, instancia);
+  } catch {
+    edadOsea = false;
+  }
+  return edadOsea ? medirEdadOsea({ servicesManager }) : medirIndiceAcetabular({ servicesManager });
 }
 
 /** Lo pone a continuación de las herramientas de medición, o al final si no están. */
@@ -118,6 +130,9 @@ const tothIaExtension = {
       },
       medirMama: {
         commandFn: () => medirMama({ servicesManager }),
+      },
+      medirEdadOsea: {
+        commandFn: () => medirEdadOsea({ servicesManager }),
       },
     },
     defaultContext: 'DEFAULT',

@@ -19,6 +19,8 @@
  *   /api/ia/dxa → el borrador del informe de una densitometría (ia-dxa.mjs)
  *   /api/ia/mama → densidad, hallazgos y lo nuevo respecto de la previa en
  *                  una mamografía (ia-mama.mjs)
+ *   /api/ia/edadosea, /api/ia/edadosea/correccion → la edad ósea en una RX de
+ *                  carpo y mano (ia-edadosea.mjs; prototipo)
  *   /api/*       → relay (con el token), sólo con cookie válida y sólo con
  *                  los parámetros que la ruta conoce (api-gate.mjs); con un
  *                  enlace para compartir, además, sólo imágenes de su estudio
@@ -49,6 +51,8 @@
  *   IA_DXA_TOKEN         su Bearer
  *   IA_MAMA_URL          ídem para /api/ia/mama (ver ia-mama.mjs)
  *   IA_MAMA_TOKEN        su Bearer
+ *   IA_EDADOSEA_URL      ídem para /api/ia/edadosea (ver ia-edadosea.mjs)
+ *   IA_EDADOSEA_TOKEN    su Bearer
  */
 
 import http from 'node:http';
@@ -84,6 +88,12 @@ import {
   parsePedidoColumna,
 } from './ia-columna.mjs';
 import { configIaDxa, informarDxa, parsePedidoDxa } from './ia-dxa.mjs';
+import {
+  configIaEdadOsea,
+  medirEdadOsea,
+  parseCorreccionEdadOsea,
+  parsePedidoEdadOsea,
+} from './ia-edadosea.mjs';
 import { analizarMama, configIaMama, parsePedidoMama } from './ia-mama.mjs';
 import {
   configIaPierna,
@@ -399,6 +409,34 @@ async function analizarIaMama(res, params) {
   enviarJson(res, await analizarMama(pedido, { relayBase: RELAY.origin, relayToken: TOKEN, ...configIaMama() }));
 }
 
+async function medirIaEdadOsea(res, params) {
+  const { pedido, status, message } = parsePedidoEdadOsea(params);
+  if (!pedido) {
+    denied(res, status, message);
+    return;
+  }
+  const opciones = { relayBase: RELAY.origin, relayToken: TOKEN, ...configIaEdadOsea() };
+  enviarJson(res, await medirEdadOsea(pedido, opciones));
+}
+
+async function corregirIaEdadOsea(req, res, params) {
+  if (req.method !== 'POST') {
+    denied(res, 405, 'sólo POST');
+    return;
+  }
+  const texto = await leerCuerpo(req).catch(() => null);
+  if (texto === null) {
+    denied(res, 413, 'corrección demasiado grande');
+    return;
+  }
+  const { pedido, correccion, status, message } = parseCorreccionEdadOsea(params, texto);
+  if (!correccion) {
+    denied(res, status, message);
+    return;
+  }
+  enviarJson(res, await guardarCorreccion(pedido, correccion, configIaEdadOsea()));
+}
+
 async function corregirIaColumna(req, res, params) {
   if (req.method !== 'POST') {
     denied(res, 405, 'sólo POST');
@@ -520,6 +558,12 @@ async function handle(req, res) {
     }
     if (apiPath === '/ia/mama') {
       return analizarIaMama(res, new URLSearchParams(search));
+    }
+    if (apiPath === '/ia/edadosea') {
+      return medirIaEdadOsea(res, new URLSearchParams(search));
+    }
+    if (apiPath === '/ia/edadosea/correccion') {
+      return corregirIaEdadOsea(req, res, new URLSearchParams(search));
     }
 
     proxyToRelay(req, res, apiPath, params, claims);

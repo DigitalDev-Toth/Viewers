@@ -25,7 +25,9 @@ let ReactRefreshWebpackPlugin;
 try {
   const mod = require('@rspack/plugin-react-refresh');
   ReactRefreshWebpackPlugin = mod.ReactRefreshRspackPlugin || mod.default || mod;
-} catch { ReactRefreshWebpackPlugin = null; }
+} catch {
+  ReactRefreshWebpackPlugin = null;
+}
 
 // ~~ ENV VARS
 const NODE_ENV = process.env.NODE_ENV;
@@ -235,6 +237,12 @@ module.exports = (env, argv, { SRC_DIR, ENTRY }) => {
       new webpack.IgnorePlugin({
         resourceRegExp: /^(fs|path)$/,
         contextRegExp: /@cornerstonejs[\\/]codec-/,
+      }),
+      // BrainChop (volumetría cerebral de «Medir IA»): su envoltorio de WebAssembly trae una rama para Node que
+      // importa `node:module` y `node:worker_threads`; en el navegador nunca se ejecuta.
+      new webpack.IgnorePlugin({
+        resourceRegExp: /^node:(module|worker_threads)$/,
+        contextRegExp: /@brainchop[\\/]core/,
       }),
       ...(isProdBuild || IS_COVERAGE || !ReactRefreshWebpackPlugin
         ? []

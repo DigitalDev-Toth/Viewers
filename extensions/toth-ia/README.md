@@ -9,7 +9,8 @@ el ángulo de Cobb: ver «Pierna completa» y «Columna completa» más abajo. E
 estudio de densitometría ósea no mide: arma el borrador del informe (ver
 «Densitometría»). En una mamografía, densidad y hallazgos (ver «Mamografía»).
 En una radiografía de carpo y mano, el pre-informe de edad ósea (ver «Edad
-ósea»).
+ósea»). En una resonancia, la volumetría cerebral de la T1 3D (ver «Volumetría
+cerebral»).
 
 ## Cómo funciona
 
@@ -351,6 +352,32 @@ servidor del visor ──POST con todas las vistas juntas──▶ ia-mama (iaTu
   `PUERTO_INDICE`, `PUERTO_SERVICIO`, `PUERTO_PROXY` y `ORIGEN_VISOR`) y el
   visor en el 3007, abierto con
   `/viewer/dicomjson?url=…/study/<actual>/ohif?client=publico&StudyInstanceUIDs=<actual>,<previa>&hangingProtocolId=@toth/mammo`.
+
+## Volumetría cerebral
+
+En una resonancia, «Medir IA» toma la serie T1 3D del cuadro activo (MPRAGE o equivalente: 100 cortes o más, corte de
+hasta 1,6 mm, nombre de T1) y la segmenta **en el navegador** con [BrainChop](https://github.com/neuroneural/brainchop)
+(`@brainchop/core` 1.1.7, MIT, modelo `mindsnap`, 104 regiones). No hay servicio ni relay: la imagen no sale del equipo.
+
+- `volumetria.ts` (puro, con tests): qué serie sirve, el volumen que recibe el modelo (los cortes ordenados por
+  posición, reducidos a ~1 mm promediando bloques cuando la serie viene reconstruida más fina, y un NIfTI-1 con la
+  orientación de DICOM pasada de LPS a RAS), la lectura de las etiquetas y las cifras del cuadro.
+- `medirVolumetria.ts`: carga los cortes, llama al modelo en un Web Worker (el paquete se carga recién al medir),
+  deja las regiones como una segmentación del visor sobre la misma serie (panel de segmentación incluido) y abre
+  `CuadroVolumetria.tsx`.
+- El cuadro es un **pre-informe** (pre-evaluación no diagnóstica por IA): hipocampo, amígdala, ventrículo lateral,
+  tálamo, corteza por lóbulo, sustancia blanca y tejido total, por lado y en mL. No muestra el asta inferior ni la
+  asimetría del hipocampo: comparadas con FastSurfer en 140 casos no resultaron confiables.
+  Solo cifras: no dice si hay atrofia, porque el modelo no trae valores normales por edad ni volumen intracraneal.
+  «Copiar pre-informe» deja el texto; «Quitar contornos» borra la segmentación.
+- Corre en WebGPU y, si no hay, en WebGL2. El respaldo por CPU del paquete no se usa: pide cabeceras COOP/COEP, que
+  cortarían el enlace entre BioRis y la ventana del visor.
+- `.webpack/webpack.base.js` ignora `node:module` y `node:worker_threads` dentro del paquete (rama para Node de su
+  envoltorio de WebAssembly, que el navegador nunca ejecuta).
+
+Comparado con FastSurfer en 42 T1 públicas y 98 estudios: el hipocampo sale ~10 % más chico de forma pareja (r 0,89–0,96),
+ventrículo lateral r 0,99, corteza por lóbulo r 0,87–0,98. Prueba local sin pacientes:
+`iaTunning/scripts/mac/volumetria_prueba_local.sh`.
 
 ## Edad ósea
 

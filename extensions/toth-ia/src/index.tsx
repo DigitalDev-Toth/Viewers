@@ -9,7 +9,9 @@
  * (`informarDxa`). En una mamografía, la densidad, los hallazgos de cada vista
  * y lo nuevo respecto de la previa abierta (`medirMama`). En una radiografía de
  * carpo y mano que se reconozca como tal, la edad ósea estimada
- * (`medirEdadOsea`): un pre-informe, no un diagnóstico.
+ * (`medirEdadOsea`): un pre-informe, no un diagnóstico. En una resonancia, la
+ * volumetría cerebral de la T1 3D, calculada en el navegador (`medirVolumetria`):
+ * también un pre-informe.
  *
  * Extensión aparte de las otras toth-* porque depende de un servicio externo
  * (el modelo en el Supermicro) y se puede apagar sacándola de la config sin
@@ -29,6 +31,7 @@ import { esEdadOseaActiva, medirEdadOsea } from './medirEdadOsea';
 import { medirIndiceAcetabular } from './medirIndiceAcetabular';
 import { esMamografiaActiva, medirMama } from './medirMama';
 import { medirPierna } from './medirPierna';
+import { esResonanciaActiva, medirVolumetria } from './medirVolumetria';
 import { esTelerradiografia } from './pierna';
 import { escucharVertebras } from './vertebras';
 
@@ -41,7 +44,7 @@ const medirButton = {
     icon: 'tool-angle',
     label: 'Medir IA',
     tooltip:
-      'Medir con IA: índice acetabular en una RX de pelvis, eje, mLDFA y MPTA en una telerradiografía de EEII, Cobb en una columna completa, el borrador del informe en una densitometría, densidad y hallazgos en una mamografía, o el pre-informe de edad ósea en una RX de carpo y mano (Mayús + M)',
+      'Medir con IA: índice acetabular en una RX de pelvis, eje, mLDFA y MPTA en una telerradiografía de EEII, Cobb en una columna completa, el borrador del informe en una densitometría, densidad y hallazgos en una mamografía, el pre-informe de edad ósea en una RX de carpo y mano, o la volumetría cerebral en la T1 3D de una resonancia (Mayús + M)',
     commands: 'medirIA',
     evaluate: 'evaluate.action',
   },
@@ -49,8 +52,9 @@ const medirButton = {
 
 /**
  * El borrador del informe si el estudio del cuadro activo es una densitometría (se mira el estudio y no la imagen:
- * puede estar abierto un PDF); el análisis si es una mamografía; columna o pierna si la imagen es una placa alta; la
- * edad ósea si es una CR o DX que se reconoce como carpo y mano (`esEdadOsea`); si no, caderas.
+ * puede estar abierto un PDF); el análisis si es una mamografía; la volumetría cerebral si el cuadro activo muestra
+ * una resonancia; columna o pierna si la imagen es una placa alta; la edad ósea si es una CR o DX que se reconoce como
+ * carpo y mano (`esEdadOsea`); si no, caderas.
  */
 function medirIA({ servicesManager }) {
   const { viewportGridService, cornerstoneViewportService } = servicesManager.services;
@@ -72,6 +76,16 @@ function medirIA({ servicesManager }) {
   }
   if (mamografia) {
     return medirMama({ servicesManager });
+  }
+  // En una resonancia nada de lo demás aplica: es la volumetría, que avisa si la serie no es la T1 3D.
+  let resonancia = false;
+  try {
+    resonancia = esResonanciaActiva({ servicesManager });
+  } catch {
+    resonancia = false;
+  }
+  if (resonancia) {
+    return medirVolumetria({ servicesManager });
   }
   const viewport = cornerstoneViewportService.getCornerstoneViewport(
     viewportGridService.getActiveViewportId()
@@ -133,6 +147,9 @@ const tothIaExtension = {
       },
       medirEdadOsea: {
         commandFn: () => medirEdadOsea({ servicesManager }),
+      },
+      medirVolumetria: {
+        commandFn: () => medirVolumetria({ servicesManager }),
       },
     },
     defaultContext: 'DEFAULT',

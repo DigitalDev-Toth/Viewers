@@ -1,0 +1,144 @@
+/*
+ * cui.date — tema del visor (sistema de diseño v3).
+ *
+ * Lo carga config/toth.js. La paleta sale de BioRis (style/appBase.css, sección
+ * "SISTEMA DE DISEÑO CUI.DATE v3"): lienzo negro, paneles casi neutros, aqua
+ * para lo activo y el morado de la marca sólo en el encabezado. Un entorno de
+ * lectura neutro no tiñe la imagen; por eso los paneles no llevan morado.
+ *
+ * Cómo gana a OHIF: las variables de OHIF viven en `:root` dentro de la hoja
+ * del núcleo, y el orden en que llegan las dos hojas no está garantizado. Con
+ * `:root:root` la especificidad es mayor y el orden deja de importar. Todas
+ * las reglas de abajo siguen el mismo patrón.
+ *
+ * Fuera de alcance a propósito: el lienzo de la imagen y los colores de las
+ * anotaciones se quedan como los trae OHIF.
+ *
+ * Para quitar el tema basta con sacar el <link> de config/toth.js.
+ */
+
+:root:root {
+  /* Superficies: lienzo #000000, panel #1C1A1F, borde #2E2B33 (visor del v3). */
+  --background: 0 0% 0%;
+  --card: 264 9% 11%;
+  --popover: 264 9% 11%;
+  --muted: 264 9% 11%;
+  --border: 262 9% 18%;
+  --secondary: 262 9% 18%;
+  /* Superficie al pasar el mouse, #26232A: entre el panel y el borde. */
+  --accent: 266 9% 15%;
+  /* Borde de campos, #4A4752: 1.9:1 sobre el panel, lo justo para verse. */
+  --input: 256 7% 30%;
+
+  /* Texto: #D9D6DD y, tenue, #9A95A0. */
+  --foreground: 266 9% 85%;
+  --card-foreground: 266 9% 85%;
+  --popover-foreground: 266 9% 85%;
+  --accent-foreground: 266 9% 85%;
+  --secondary-foreground: 266 9% 85%;
+  --muted-foreground: 267 5% 61%;
+
+  /* Lo activo y el foco: aqua #69E6E8, con texto aqua-950 #0A2E31 encima. */
+  --primary: 181 73% 66%;
+  --primary-foreground: 185 66% 12%;
+  --ring: 181 73% 66%;
+  --highlight: 181 73% 66%;
+
+  /* Texto de las esquinas de cada imagen (fecha, serie, orientación): en OHIF
+     sale azulado; en el visor del v3 es gris, #D9D6DD y #9A95A0. */
+  --neutral-light: 266 9% 85%;
+  --neutral: 267 5% 61%;
+  --neutral-dark: 262 9% 18%;
+
+  /* Destructivo: #FF5A4E, con texto #2A0B07. */
+  --destructive: 4 100% 65%;
+  --destructive-foreground: 7 71% 10%;
+
+  /* Avisos sobre fondo oscuro (estados del v3 en modo noche). */
+  --success-bg: #12301f;
+  --success-border: #2c6b48;
+  --success-text: #5cd49a;
+  --info-bg: #102638;
+  --info-border: #2a5580;
+  --info-text: #7fb6f0;
+  --warning-bg: #33260a;
+  --warning-border: #6b5216;
+  --warning-text: #f2c055;
+  --error-bg: #3a1512;
+  --error-border: #7a2d24;
+  --error-text: #ff8a7a;
+}
+
+/* ── Toasts ──────────────────────────────────────────────────────────────────
+   Sonner declara sus propios colores de estado en el elemento del toaster
+   (data-theme="dark"), así que los de `:root` no le llegan. Se repiten acá, con
+   los mismos valores del bloque de arriba. */
+:root:root [data-sonner-toaster][data-theme='dark'] {
+  --success-bg: #12301f;
+  --success-border: #2c6b48;
+  --success-text: #5cd49a;
+  --info-bg: #102638;
+  --info-border: #2a5580;
+  --info-text: #7fb6f0;
+  --warning-bg: #33260a;
+  --warning-border: #6b5216;
+  --warning-text: #f2c055;
+  --error-bg: #3a1512;
+  --error-border: #7a2d24;
+  --error-text: #ff8a7a;
+}
+
+/* ── Texto claro sobre superficies oscuras ───────────────────────────────────
+   En OHIF `primary-foreground` es el texto claro que va sobre el azul de la
+   marca. Con aqua de fondo el texto del botón, la casilla y el día elegido
+   tiene que ser oscuro, y por eso el token vale #0A2E31. Pero el tooltip y los
+   toggles lo usan sobre superficies oscuras, y ahí vuelve a ser texto claro. */
+:root:root .text-primary-foreground.bg-muted,
+:root:root .hover\:text-primary-foreground:hover {
+  color: hsl(var(--foreground));
+}
+
+:root:root .text-primary-foreground\/80 {
+  color: hsl(var(--foreground) / 0.8);
+}
+
+/* ── Encabezado ──────────────────────────────────────────────────────────────
+   El encabezado de OHIF usa el color de `popover`, el mismo de los menús, así
+   que no se toca la variable: se pinta sólo esta barra, morado #4E1581 de la
+   marca y #5C2B93 al pasar el mouse. Los botones de la barra usan
+   `hover:bg-background` (negro) o `hover:bg-muted` (gris del panel), que sobre
+   el morado se verían como un hueco. */
+:root:root .bg-popover.z-20 {
+  background-color: #4e1581;
+  color: #ffffff;
+}
+
+:root:root .bg-popover.z-20 .hover\:bg-muted:hover,
+:root:root .bg-popover.z-20 .hover\:bg-background:hover {
+  background-color: #5c2b93;
+}
+
+/* ── Leyenda «Powered by OHIF» ───────────────────────────────────────────────
+   Va junto al logo (la arma config/toth.js). El encabezado centra la barra de
+   herramientas, que con «Medir IA» mide unos 480 px, y la leyenda termina hacia
+   los 283 px: en ventanas angostas se pisarían, así que ahí se esconde y queda
+   sólo el logo. */
+@media (max-width: 1200px) {
+  :root:root .cuidate-powered {
+    display: none;
+  }
+}
+
+/* ── Caja azul de «Medir IA» ─────────────────────────────────────────────────
+   El borrador de densitometría pinta «Requieren validación médica» con las
+   clases sky-500 (borde al 60 %, fondo al 10 %), y la paleta de OHIF no trae
+   `sky`: sin estas reglas la caja sale sin tinte y con el borde casi blanco del
+   reset. Se tiñe con el azul de información (--info-text, #7FB6F0), igual que
+   sus hermanas roja, naranja y amarilla. */
+:root:root .border-sky-500\/60 {
+  border-color: rgba(127, 182, 240, 0.6);
+}
+
+:root:root .bg-sky-500\/10 {
+  background-color: rgba(127, 182, 240, 0.1);
+}

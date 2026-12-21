@@ -17,7 +17,7 @@ type Instancia = {
   PhotometricInterpretation?: string;
   PixelSpacing?: number[] | string;
 };
-export type Ruta = 'caderas' | 'pierna';
+export type Ruta = 'caderas' | 'pierna' | 'columna' | 'edadosea';
 
 /** El tamaño del píxel (mm, filas) del DICOM, venga como lista o como texto `a\b`. */
 export function mmPorPixel(instancia: Instancia | undefined): number | null {
@@ -28,9 +28,10 @@ export function mmPorPixel(instancia: Instancia | undefined): number | null {
 }
 
 /**
- * La URL de /ia/caderas (o /ia/pierna) para esta imagen, o null si no viene
- * del WADO del centro. La de pierna lleva además el tamaño del píxel (`mm`):
- * el modelo recorta cada articulación en milímetros.
+ * La URL de /ia/caderas (o /ia/pierna, /ia/columna o /ia/edadosea) para esta
+ * imagen, o null si no viene del WADO del centro. Todas menos la de caderas
+ * llevan además el tamaño del píxel (`mm`): el modelo de la pierna recorta
+ * cada articulación en milímetros.
  *
  * El imageId del manifiesto de dicom-index es
  * `dicomweb:<wado_base>/wado?requestType=WADO&studyUID=…&seriesUID=…&objectUID=…&client=…`,
@@ -77,7 +78,7 @@ export function urlMedicion(
     q.set('fotometria', fotometria.trim());
   }
   const mm = mmPorPixel(instancia);
-  if (ruta === 'pierna' && mm) {
+  if (ruta !== 'caderas' && mm) {
     q.set('mm', String(mm));
   }
   return `${url.origin}${url.pathname.replace(/\/wado$/, `/ia/${ruta}`)}?${q}`;
@@ -212,6 +213,19 @@ export function tresDesdeCobb(p: Cuatro, largo: number): Tres {
 }
 
 /**
+ * PatientOrientation (0020,0020) como texto `a\\b`, venga como lista (así
+ * queda en los metadatos de Cornerstone 5) o ya como texto (así lo da el
+ * archivo). undefined si no hay nada que leer.
+ */
+export function textoOrientacion(valor: unknown): string | undefined {
+  if (Array.isArray(valor)) {
+    const partes = valor.map(v => String(v ?? '').trim()).filter(Boolean);
+    return partes.length ? partes.join('\\') : undefined;
+  }
+  return typeof valor === 'string' && valor.trim() ? valor.trim() : undefined;
+}
+
+/**
  * Qué cadera del paciente queda en la mitad izquierda de la imagen.
  *
  * PatientOrientation (0020,0020) dice hacia dónde del paciente avanzan las
@@ -231,7 +245,10 @@ export function caderaDeLaIzquierda(orientacion: string | undefined): 'derecha' 
  */
 export function urlCorreccion(urlMedicion: string): string {
   const url = new URL(urlMedicion);
-  url.pathname = url.pathname.replace(/\/ia\/(caderas|pierna)$/, '/ia/$1/correccion');
+  url.pathname = url.pathname.replace(
+    /\/ia\/(caderas|pierna|columna|edadosea)$/,
+    '/ia/$1/correccion'
+  );
   return url.toString();
 }
 

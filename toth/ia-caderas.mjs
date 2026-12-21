@@ -95,9 +95,19 @@ export function wadoJpegPath(pedido) {
   return `/wado?${q}`;
 }
 
-/** La URL del servicio con el tamaño del DICOM; conserva la query que traiga (p. ej. el client del túnel). */
+/**
+ * La URL del servicio con el tamaño del DICOM, y el centro y los UIDs de la
+ * imagen: el servicio los anota con cada medición para volver a pedirla al
+ * entrenar (iaTunning/scripts/registro_mediciones.py). Conserva la query que
+ * traiga: el `client` del túnel es el nodo del relay, por eso el centro va
+ * aparte.
+ */
 export function urlServicio(base, pedido) {
   const url = new URL(base);
+  url.searchParams.set('centro', pedido.client);
+  for (const uid of ['studyUID', 'seriesUID', 'objectUID']) {
+    url.searchParams.set(uid, pedido[uid]);
+  }
   url.searchParams.set('filas', String(pedido.filas));
   url.searchParams.set('columnas', String(pedido.columnas));
   if (pedido.fotometria) {

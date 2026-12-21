@@ -4,9 +4,16 @@
  * `toth/ia-caderas.mjs` para el lado del servidor.
  */
 
-import { getEnabledElementByViewportId, metaData, utilities as csUtils } from '@cornerstonejs/core';
+import {
+  Enums as csEnums,
+  getEnabledElementByViewportId,
+  metaData,
+  utilities as csUtils,
+} from '@cornerstonejs/core';
 import {
   AngleTool,
+  ArrowAnnotateTool,
+  CircleROITool,
   CobbAngleTool,
   LengthTool,
   annotation as csAnnotation,
@@ -22,6 +29,7 @@ import {
   caderaDeLaIzquierda,
   cobbCaderas,
   etiqueta,
+  textoOrientacion,
   textosCaderas,
   urlMedicion,
   type Mitad,
@@ -30,20 +38,48 @@ import {
 
 const TITULO = 'Medir IA';
 
-/** PatientOrientation del archivo ya bajado (el manifiesto no la trae), como hace toth-overlay. */
+/**
+ * PatientOrientation del archivo ya bajado (el manifiesto no la trae).
+ *
+ * Hasta Cornerstone 4 el archivo quedaba parseado en la caché del cargador
+ * (`dataSetCacheManager`), que es de donde también lee toth-overlay. Desde
+ * Cornerstone 5 las imágenes se cargan «naturalizadas» y esa caché queda
+ * vacía: sin mirar además en los metadatos, esto devolvía siempre undefined y
+ * las etiquetas suponían la placa habitual aunque el archivo dijera que venía
+ * volteada (corregido el 2026-11-19).
+ */
 export function orientacion(imageId: string): string | undefined {
   try {
     const { url } = wadouri.parseImageId(imageId);
-    const dataSet = wadouri.dataSetCacheManager.get(url);
-    return dataSet?.string?.('x00200020');
+    const delArchivo = textoOrientacion(
+      wadouri.dataSetCacheManager.get(url)?.string?.('x00200020')
+    );
+    if (delArchivo) {
+      return delArchivo;
+    }
+  } catch {
+    // Una imagen que no viene de WADO-URI: queda lo de los metadatos.
+  }
+  try {
+    const modulo =
+      (csEnums as unknown as { MetadataModules?: { NATURALIZED?: string } }).MetadataModules
+        ?.NATURALIZED ?? 'naturalized';
+    return textoOrientacion(metaData.get(modulo, imageId)?.PatientOrientation);
   } catch {
     return undefined;
   }
 }
 
-// Las caderas son Cobb; la pierna, y las caderas medidas antes de noviembre de 2026, Ángulo; los largos y
-// desniveles de la pierna, Longitud.
-const HERRAMIENTAS_IA = [AngleTool.toolName, CobbAngleTool.toolName, LengthTool.toolName];
+// Las caderas y la columna son Cobb; la pierna, y las caderas medidas antes de noviembre de 2026, Ángulo; los
+// largos y desniveles de la pierna, Longitud; la flecha de L5 de la columna (y los hallazgos de mamografía de la
+// primera versión), Flecha; los hallazgos de mamografía, Círculo.
+const HERRAMIENTAS_IA = [
+  AngleTool.toolName,
+  CobbAngleTool.toolName,
+  LengthTool.toolName,
+  ArrowAnnotateTool.toolName,
+  CircleROITool.toolName,
+];
 
 /** Las mediciones anteriores de la IA sobre esta imagen: volver a apretar el botón las reemplaza. */
 export function borrarAnteriores(imageId: string, prefijos: string[] = [PREFIJO]) {
@@ -64,7 +100,10 @@ export function borrarAnteriores(imageId: string, prefijos: string[] = [PREFIJO]
  * agregarla: OHIF crea la medición al oír ANNOTATION_ADDED y la toma de ahí.
  * `extra` va a `data` (la pierna guarda ahí qué mide, para su texto).
  * `herramienta`: Ángulo con tres puntos (la pierna), Cobb con cuatro (las
- * caderas) o Longitud con dos (los largos y desniveles de la pierna).
+ * caderas y la columna), Longitud con dos (los largos y desniveles de la
+ * pierna), Flecha con dos, la punta primero (la L5 de la columna; su texto va
+ * además en `extra.text`, que es de donde lo lee el panel de mediciones) o
+ * Círculo con dos, el centro y un punto del borde (los hallazgos de mamografía).
  * `texto`: dónde va el recuadro del valor, en el mundo, si no se deja donde lo
  * pone la herramienta; queda ahí aunque se muevan los puntos, como si el
  * radiólogo lo hubiera arrastrado.
@@ -79,7 +118,12 @@ export function agregarAngulo(
     herramienta = AngleTool,
     texto,
   }: {
-    herramienta?: typeof AngleTool | typeof CobbAngleTool | typeof LengthTool;
+    herramienta?:
+      | typeof AngleTool
+      | typeof CobbAngleTool
+      | typeof LengthTool
+      | typeof ArrowAnnotateTool
+      | typeof CircleROITool;
     texto?: number[];
   } = {}
 ): string {

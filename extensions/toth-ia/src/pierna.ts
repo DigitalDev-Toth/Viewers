@@ -214,12 +214,20 @@ export function avisoPiernas(
   return { tipo: 'warning', mensaje: `${base} Ojo: ${detalle}.` };
 }
 
-/** El aviso cuando no se pudo medir ninguna pierna. */
+/**
+ * El aviso cuando no se pudo medir ninguna pierna. `motivoColumna`: por qué
+ * tampoco se midió como columna, si antes se probó (una placa alta puede ser
+ * cualquiera de las dos: ver medirColumna.ts).
+ */
 export function avisoErrorPierna(
   status: number,
-  cuerpo: { motivo?: string; error?: string } | null
+  cuerpo: { motivo?: string; error?: string } | null,
+  motivoColumna = ''
 ): string {
   const motivo = cuerpo?.motivo ?? cuerpo?.error;
+  if (status === 422 && motivoColumna) {
+    return `La IA no pudo medir esta imagen. Como columna: ${motivoColumna}. Como pierna: ${motivo ?? 'no encuentra una pierna completa'}.`;
+  }
   if (status === 422) {
     return `La IA no encuentra una pierna completa medible en esta imagen${motivo ? ` (${motivo})` : ''}.`;
   }

@@ -111,11 +111,16 @@ test('pide el JPEG reducido a 1.536 columnas sólo si es más ancho', () => {
   assert.equal(angosta.get('columns'), null);
 });
 
-test('la URL del servicio conserva la query del túnel', () => {
+test('la URL del servicio conserva la query del túnel y lleva el centro y los UIDs para anotar', () => {
   const { pedido } = parsePedido(q(valido));
   const url = new URL(urlServicio('https://relay.example/ia/caderas?client=supermicro', pedido));
 
   assert.equal(url.searchParams.get('client'), 'supermicro');
+  assert.equal(url.searchParams.getAll('client').length, 1);
+  assert.equal(url.searchParams.get('centro'), 'csf');
+  assert.equal(url.searchParams.get('studyUID'), ESTUDIO);
+  assert.equal(url.searchParams.get('seriesUID'), SERIE);
+  assert.equal(url.searchParams.get('objectUID'), OBJETO);
   assert.equal(url.searchParams.get('filas'), '2328');
   assert.equal(url.searchParams.get('fotometria'), 'MONOCHROME1');
 });

@@ -25,6 +25,7 @@ import { AngleTool, LengthTool, ToolGroupManager } from '@cornerstonejs/tools';
 import { seguirAngulo } from './correcciones';
 import { caderaDeLaIzquierda, mmPorPixel, urlMedicion, type Mitad, type Punto } from './medicion';
 import { agregarAngulo, borrarAnteriores, orientacion } from './medirIndiceAcetabular';
+import { pedir, type Pedido } from './pedir';
 import {
   DESNIVELES,
   LARGOS,
@@ -82,7 +83,26 @@ function lateralMundo(imageId: string, mitad: Mitad, punto: Punto): number[] {
   return direccionMundo(imageId, punto, [mitad === 'izq' ? -1 : 1, 0]);
 }
 
-export async function medirPierna({ servicesManager }) {
+/**
+ * Lo que ya hizo `medirAlta` (medirColumna.ts) cuando una placa alta resultó no
+ * ser una columna: el pedido de la pierna viene en camino desde antes, para no
+ * esperar dos veces.
+ */
+type Previo = {
+  viewportId: string;
+  imageId: string;
+  url: string;
+  pedido: Promise<Pedido>;
+  motivoColumna: string;
+};
+
+export async function medirPierna({
+  servicesManager,
+  previo,
+}: {
+  servicesManager;
+  previo?: Previo;
+}) {
   const { viewportGridService, cornerstoneViewportService, uiNotificationService } =
     servicesManager.services;
   const avisar = (type: 'info' | 'success' | 'warning' | 'error', message: string) =>
@@ -93,32 +113,33 @@ export async function medirPierna({ servicesManager }) {
       duration: type === 'error' || type === 'warning' ? 7000 : 4000,
     });
 
-  const viewportId = viewportGridService.getActiveViewportId();
+  const viewportId = previo?.viewportId ?? viewportGridService.getActiveViewportId();
   const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
-  const imageId: string | undefined = viewport?.getCurrentImageId?.();
+  const imageId: string | undefined = previo?.imageId ?? viewport?.getCurrentImageId?.();
   if (!imageId) {
     avisar('warning', 'Abre una telerradiografía de EEII en el cuadro activo.');
     return;
   }
 
-  const url = urlMedicion(imageId, metaData.get('instance', imageId), 'pierna');
+  const url = previo?.url ?? urlMedicion(imageId, metaData.get('instance', imageId), 'pierna');
   if (!url) {
     avisar('warning', 'Esta imagen no viene del archivo del centro: no se puede medir.');
     return;
   }
 
-  avisar('info', 'Midiendo las piernas…');
-  let respuesta: Response;
-  let cuerpo;
-  try {
-    respuesta = await fetch(url, { credentials: 'same-origin' });
-    cuerpo = await respuesta.json().catch(() => null);
-  } catch {
+  if (!previo) {
+    avisar('info', 'Midiendo las piernas…');
+  }
+  const { respuesta, cuerpo } = await (previo?.pedido ?? pedir(url));
+  if (!respuesta) {
     avisar('error', 'No se pudo contactar al servicio de IA.');
     return;
   }
   if (!respuesta.ok || !cuerpo?.ok) {
-    avisar(respuesta.status === 422 ? 'warning' : 'error', avisoErrorPierna(respuesta.status, cuerpo));
+    avisar(
+      respuesta.status === 422 ? 'warning' : 'error',
+      avisoErrorPierna(respuesta.status, cuerpo, previo?.motivoColumna)
+    );
     return;
   }
 

@@ -14,7 +14,17 @@
  *   /api/ia/caderas/correccion → las correcciones del radiólogo, ídem
  *   /api/ia/pierna, /api/ia/pierna/correccion → lo mismo en una
  *                  telerradiografía de EEII (ia-pierna.mjs)
- *   /api/*       → relay (con el token), sólo con cookie válida
+ *   /api/ia/columna, /api/ia/columna/correccion → lo mismo en una placa de
+ *                  columna completa (ia-columna.mjs)
+ *   /api/ia/dxa → el borrador del informe de una densitometría (ia-dxa.mjs)
+ *   /api/ia/mama → densidad, hallazgos y lo nuevo respecto de la previa en
+ *                  una mamografía (ia-mama.mjs)
+ *   /api/ia/edadosea, /api/ia/edadosea/correccion → la edad ósea en una RX de
+ *                  carpo y mano (ia-edadosea.mjs)
+ *   /api/*       → relay (con el token), sólo con cookie válida y sólo con
+ *                  los parámetros que la ruta conoce (api-gate.mjs); con un
+ *                  enlace para compartir, además, sólo imágenes de su estudio
+ *                  (instancias.mjs)
  *   /*           → dist/, con fallback a index.html para las rutas de la SPA
  *
  * La autorización es la misma de Mirror: un JWT `scope=view` atado a
@@ -35,6 +45,14 @@
  *   IA_CADERAS_TOKEN     su Bearer (ver ia-caderas.mjs)
  *   IA_PIERNA_URL        ídem para /api/ia/pierna (ver ia-pierna.mjs)
  *   IA_PIERNA_TOKEN      su Bearer
+ *   IA_COLUMNA_URL       ídem para /api/ia/columna (ver ia-columna.mjs)
+ *   IA_COLUMNA_TOKEN     su Bearer
+ *   IA_DXA_URL           ídem para /api/ia/dxa (ver ia-dxa.mjs)
+ *   IA_DXA_TOKEN         su Bearer
+ *   IA_MAMA_URL          ídem para /api/ia/mama (ver ia-mama.mjs)
+ *   IA_MAMA_TOKEN        su Bearer
+ *   IA_EDADOSEA_URL      ídem para /api/ia/edadosea (ver ia-edadosea.mjs)
+ *   IA_EDADOSEA_TOKEN    su Bearer
  */
 
 import http from 'node:http';
@@ -51,7 +69,8 @@ import {
   requestIsHttps,
   verifyLinkToken,
 } from './link-token.mjs';
-import { authorizeApiRequest } from './api-gate.mjs';
+import { authorizeApiRequest, paramsForRelay } from './api-gate.mjs';
+import { crearRegistroDeEstudios, instanciasPedidas } from './instancias.mjs';
 import {
   configIa,
   enviarJson,
@@ -61,6 +80,21 @@ import {
   parseCorreccion,
   parsePedido,
 } from './ia-caderas.mjs';
+import {
+  compartirBajadas,
+  configIaColumna,
+  medirColumna,
+  parseCorreccionColumna,
+  parsePedidoColumna,
+} from './ia-columna.mjs';
+import { configIaDxa, informarDxa, parsePedidoDxa } from './ia-dxa.mjs';
+import {
+  configIaEdadOsea,
+  medirEdadOsea,
+  parseCorreccionEdadOsea,
+  parsePedidoEdadOsea,
+} from './ia-edadosea.mjs';
+import { analizarMama, configIaMama, parsePedidoMama } from './ia-mama.mjs';
 import {
   configIaPierna,
   medirPierna,
@@ -110,6 +144,25 @@ function denied(res, status, mensaje) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify({ error: mensaje }));
 }
+
+// Las imágenes que puede pedir un enlace para compartir (instancias.mjs).
+const estudios = crearRegistroDeEstudios({ bajarManifiesto });
+
+async function bajarManifiesto(client, studyUID) {
+  const url = new URL(`/study/${encodeURIComponent(studyUID)}`, RELAY.origin);
+  url.search = new URLSearchParams({ client, format: 'ohif' }).toString();
+  const r = await fetch(url, {
+    headers: { authorization: `Bearer ${TOKEN}` },
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!r.ok) {
+    throw new Error(`manifiesto de ${studyUID}: ${r.status}`);
+  }
+  return r.json();
+}
+
+// Un manifiesto más grande que esto pasa igual al visor, pero no se guarda.
+const MAX_MANIFIESTO = 32 * 1024 * 1024;
 
 function claimsFor(req) {
   const cookies = parseCookies(req.headers.cookie);
@@ -186,14 +239,21 @@ function openStudy(req, res, params) {
   res.end();
 }
 
-function proxyToRelay(req, res, pathname, search) {
-  const params = new URLSearchParams(search);
+function proxyToRelay(req, res, pathname, pedidos, claims) {
+  // Sólo los parámetros que la ruta conoce (api-gate.mjs): uno que dicom-index
+  // acepte y el visor no mande, como `db_url`, no tiene por qué llegar al nodo.
+  const params = paramsForRelay(pathname, pedidos);
 
   // El manifiesto lleva dentro las URLs de imagen que pedirá el navegador, y
   // tienen que apuntar a este mismo origen, no al relay. Se inyecta acá para
   // que el cliente no tenga que saberlo (ni pueda equivocarse).
+  //
+  // Siempre, aunque venga en la query (paramsForRelay ya lo descartó):
+  // dicom-index usa el `wado_base` tal cual, y uno ajeno en un enlace armado
+  // haría que el visor mostrara la metadata real del estudio con los píxeles
+  // de otro host.
   const isManifest = pathname.endsWith('/ohif') || params.get('format') === 'ohif';
-  if (isManifest && !params.has('wado_base')) {
+  if (isManifest) {
     const origin = PUBLIC_ORIGIN || `https://${req.headers.host ?? ''}`;
     params.set('wado_base', `${origin}/api`);
   }
@@ -220,6 +280,25 @@ function proxyToRelay(req, res, pathname, search) {
       if (up.headers['content-disposition'])
         headers['content-disposition'] = up.headers['content-disposition'];
       res.writeHead(up.statusCode ?? 502, headers);
+      // Con un enlace para compartir, el manifiesto que va al visor dice
+      // también qué imágenes podrá pedir: se guarda para no bajarlo otra vez.
+      if (isManifest && claims.scope !== 'session' && up.statusCode === 200) {
+        const trozos = [];
+        let largo = 0;
+        up.on('data', trozo => {
+          largo += trozo.length;
+          if (largo <= MAX_MANIFIESTO) trozos.push(trozo);
+        });
+        up.on('end', () => {
+          if (largo > MAX_MANIFIESTO) return;
+          try {
+            const manifiesto = JSON.parse(Buffer.concat(trozos).toString('utf8'));
+            estudios.sembrar(params.get('client'), claims.study_iuid, manifiesto);
+          } catch {
+            // Si no se pudo leer, se baja cuando llegue la primera imagen.
+          }
+        });
+      }
       up.pipe(res);
     }
   );
@@ -261,13 +340,21 @@ async function corregirIa(req, res, params) {
   enviarJson(res, await guardarCorreccion(pedido, correccion, configIa()));
 }
 
+// Columna y pierna piden el mismo JPEG a la vez (una placa alta puede ser cualquiera de las dos).
+const fetchWado = compartirBajadas();
+
 async function medirIaPierna(res, params) {
   const { pedido, status, message } = parsePedidoPierna(params);
   if (!pedido) {
     denied(res, status, message);
     return;
   }
-  const opciones = { relayBase: RELAY.origin, relayToken: TOKEN, ...configIaPierna() };
+  const opciones = {
+    relayBase: RELAY.origin,
+    relayToken: TOKEN,
+    fetchImpl: fetchWado,
+    ...configIaPierna(),
+  };
   enviarJson(res, await medirPierna(pedido, opciones));
 }
 
@@ -289,10 +376,97 @@ async function corregirIaPierna(req, res, params) {
   enviarJson(res, await guardarCorreccion(pedido, correccion, configIaPierna()));
 }
 
+async function medirIaColumna(res, params) {
+  const { pedido, status, message } = parsePedidoColumna(params);
+  if (!pedido) {
+    denied(res, status, message);
+    return;
+  }
+  const opciones = {
+    relayBase: RELAY.origin,
+    relayToken: TOKEN,
+    fetchImpl: fetchWado,
+    ...configIaColumna(),
+  };
+  enviarJson(res, await medirColumna(pedido, opciones));
+}
+
+async function informarIaDxa(res, params) {
+  const { pedido, status, message } = parsePedidoDxa(params);
+  if (!pedido) {
+    denied(res, status, message);
+    return;
+  }
+  enviarJson(res, await informarDxa(pedido, { relayBase: RELAY.origin, relayToken: TOKEN, ...configIaDxa() }));
+}
+
+async function analizarIaMama(res, params) {
+  const { pedido, status, message } = parsePedidoMama(params);
+  if (!pedido) {
+    denied(res, status, message);
+    return;
+  }
+  enviarJson(res, await analizarMama(pedido, { relayBase: RELAY.origin, relayToken: TOKEN, ...configIaMama() }));
+}
+
+async function medirIaEdadOsea(res, params) {
+  const { pedido, status, message } = parsePedidoEdadOsea(params);
+  if (!pedido) {
+    denied(res, status, message);
+    return;
+  }
+  const opciones = { relayBase: RELAY.origin, relayToken: TOKEN, ...configIaEdadOsea() };
+  enviarJson(res, await medirEdadOsea(pedido, opciones));
+}
+
+async function corregirIaEdadOsea(req, res, params) {
+  if (req.method !== 'POST') {
+    denied(res, 405, 'sólo POST');
+    return;
+  }
+  const texto = await leerCuerpo(req).catch(() => null);
+  if (texto === null) {
+    denied(res, 413, 'corrección demasiado grande');
+    return;
+  }
+  const { pedido, correccion, status, message } = parseCorreccionEdadOsea(params, texto);
+  if (!correccion) {
+    denied(res, status, message);
+    return;
+  }
+  enviarJson(res, await guardarCorreccion(pedido, correccion, configIaEdadOsea()));
+}
+
+async function corregirIaColumna(req, res, params) {
+  if (req.method !== 'POST') {
+    denied(res, 405, 'sólo POST');
+    return;
+  }
+  const texto = await leerCuerpo(req).catch(() => null);
+  if (texto === null) {
+    denied(res, 413, 'corrección demasiado grande');
+    return;
+  }
+  const { pedido, correccion, status, message } = parseCorreccionColumna(params, texto);
+  if (!correccion) {
+    denied(res, status, message);
+    return;
+  }
+  enviarJson(res, await guardarCorreccion(pedido, correccion, configIaColumna()));
+}
+
 function serveStatic(res, pathname) {
+  // Un `%` mal formado (GET /%) hace lanzar a decodeURIComponent.
+  let decoded;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    res.writeHead(400).end();
+    return;
+  }
   // path.normalize + prefijo obligatorio: sin esto un `..` en la URL sacaría
   // archivos de fuera de dist.
-  const rel = path.normalize(decodeURIComponent(pathname)).replace(/^(\.\.[/\\])+/, '');
+  const rel = path.normalize(decoded).replace(/^(\.\.[/\\])+/, '');
   let file = path.join(DIST, rel);
   if (!path.resolve(file).startsWith(path.resolve(DIST))) {
     res.writeHead(403).end();
@@ -317,51 +491,102 @@ function serveStatic(res, pathname) {
   });
 }
 
+async function handle(req, res) {
+  const { pathname, search } = new URL(req.url, 'http://localhost');
+
+  if (pathname === '/healthz') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{"status":"ok"}');
+    return;
+  }
+
+  if (pathname === '/open') {
+    openStudy(req, res, new URLSearchParams(search));
+    return;
+  }
+
+  if (pathname.startsWith('/api/')) {
+    const apiPath = pathname.slice(4);
+    const params = new URLSearchParams(search);
+    const claims = claimsFor(req);
+    const rechazo = authorizeApiRequest(apiPath, params, claims);
+    if (rechazo) {
+      denied(res, rechazo.status, rechazo.message);
+      return;
+    }
+
+    // Un enlace para compartir vale para un estudio: además del studyUID, la
+    // serie y el objeto pedidos tienen que estar en su manifiesto.
+    if (claims.scope !== 'session') {
+      const pedidas = instanciasPedidas(apiPath, params);
+      if (pedidas?.length) {
+        let autorizado;
+        try {
+          autorizado = await estudios.autoriza(params.get('client'), claims.study_iuid, pedidas);
+        } catch (err) {
+          console.error(`${apiPath} → ${err.message}`);
+          denied(res, 502, 'no se pudo verificar la imagen');
+          return;
+        }
+        if (!autorizado) {
+          denied(res, 403, 'el enlace no autoriza esa imagen');
+          return;
+        }
+      }
+    }
+
+    if (apiPath === '/ia/caderas') {
+      return medirIa(res, new URLSearchParams(search));
+    }
+    if (apiPath === '/ia/caderas/correccion') {
+      return corregirIa(req, res, new URLSearchParams(search));
+    }
+    if (apiPath === '/ia/pierna') {
+      return medirIaPierna(res, new URLSearchParams(search));
+    }
+    if (apiPath === '/ia/pierna/correccion') {
+      return corregirIaPierna(req, res, new URLSearchParams(search));
+    }
+    if (apiPath === '/ia/columna') {
+      return medirIaColumna(res, new URLSearchParams(search));
+    }
+    if (apiPath === '/ia/columna/correccion') {
+      return corregirIaColumna(req, res, new URLSearchParams(search));
+    }
+    if (apiPath === '/ia/dxa') {
+      return informarIaDxa(res, new URLSearchParams(search));
+    }
+    if (apiPath === '/ia/mama') {
+      return analizarIaMama(res, new URLSearchParams(search));
+    }
+    if (apiPath === '/ia/edadosea') {
+      return medirIaEdadOsea(res, new URLSearchParams(search));
+    }
+    if (apiPath === '/ia/edadosea/correccion') {
+      return corregirIaEdadOsea(req, res, new URLSearchParams(search));
+    }
+
+    proxyToRelay(req, res, apiPath, params, claims);
+    return;
+  }
+
+  serveStatic(res, pathname);
+}
+
 http
-  .createServer((req, res) => {
-    const { pathname, search } = new URL(req.url, 'http://localhost');
-
-    if (pathname === '/healthz') {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end('{"status":"ok"}');
-      return;
+  .createServer(async (req, res) => {
+    // Red de seguridad: una excepción que se escape de un handler bota el
+    // proceso, y con él todas las descargas en curso de la instancia. Que la
+    // pague sólo la petición que la provocó.
+    try {
+      await handle(req, res);
+    } catch (err) {
+      console.error(`${req.method} ${req.url} → ${err?.stack ?? err}`);
+      if (!res.headersSent) {
+        res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: 'error interno' }));
     }
-
-    if (pathname === '/open') {
-      openStudy(req, res, new URLSearchParams(search));
-      return;
-    }
-
-    if (pathname.startsWith('/api/')) {
-      const apiPath = pathname.slice(4);
-      const rechazo = authorizeApiRequest(apiPath, new URLSearchParams(search), claimsFor(req));
-      if (rechazo) {
-        denied(res, rechazo.status, rechazo.message);
-        return;
-      }
-
-      if (apiPath === '/ia/caderas') {
-        medirIa(res, new URLSearchParams(search));
-        return;
-      }
-      if (apiPath === '/ia/caderas/correccion') {
-        corregirIa(req, res, new URLSearchParams(search));
-        return;
-      }
-      if (apiPath === '/ia/pierna') {
-        medirIaPierna(res, new URLSearchParams(search));
-        return;
-      }
-      if (apiPath === '/ia/pierna/correccion') {
-        corregirIaPierna(req, res, new URLSearchParams(search));
-        return;
-      }
-
-      proxyToRelay(req, res, apiPath, search);
-      return;
-    }
-
-    serveStatic(res, pathname);
   })
   .listen(PORT, () => {
     console.log(`ohif-viewer :${PORT}  →  ${RELAY.origin}  (dist: ${DIST})`);

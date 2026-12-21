@@ -4,6 +4,7 @@ import {
   caderaDeLaIzquierda,
   cambiaron,
   etiqueta,
+  textoOrientacion,
   urlCorreccion,
   urlMedicion,
   type Tres,
@@ -108,6 +109,17 @@ describe('caderaDeLaIzquierda', () => {
 
   it('con la placa volteada, al revés', () => {
     expect(caderaDeLaIzquierda('R\\F')).toBe('izquierda');
+  });
+
+  it('lee la orientación como la dan los metadatos (lista) o el archivo (texto)', () => {
+    expect(textoOrientacion(['L', 'F'])).toBe('L\\F');
+    expect(textoOrientacion(['R', 'F'])).toBe('R\\F');
+    expect(textoOrientacion('R\\F ')).toBe('R\\F');
+    expect(caderaDeLaIzquierda(textoOrientacion(['R', 'F']))).toBe('izquierda');
+    expect(caderaDeLaIzquierda(textoOrientacion(['L', 'F']))).toBe('derecha');
+    for (const nada of [undefined, null, '', '  ', [], ['', ' '], 7, {}]) {
+      expect(textoOrientacion(nada)).toBeUndefined();
+    }
   });
 
   it('la etiqueta dice que es del paciente', () => {

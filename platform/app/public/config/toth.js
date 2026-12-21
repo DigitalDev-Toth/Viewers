@@ -553,6 +553,88 @@
     },
   ];
 
+  // ─── La marca cui.date ─────────────────────────────────────────────────
+  //
+  // El visor de OHIF sale con su logo, su título y su paleta azul. Acá se lo
+  // viste de cui.date sin tocar el núcleo: una hoja de estilos que pisa los
+  // colores (public/cuidate/theme.css), el título y el ícono de la pestaña, y
+  // el logo del encabezado, que OHIF pide por `whiteLabeling`.
+  //
+  // Corre una vez por ventana —con varios monitores el visor abre más de
+  // una— y no duplica nada si ya está puesto. Si algo falla, el visor sigue
+  // con la marca de OHIF: es una pintura, no una dependencia.
+  function installCuidateBrand() {
+    const prefijo = (window.PUBLIC_URL || '/').replace(/\/?$/, '/');
+    const ruta = archivo => `${prefijo}cuidate/${archivo}`;
+
+    try {
+      const doc = window.document;
+      if (doc && doc.head && !doc.getElementById('cuidate-theme')) {
+        const hoja = doc.createElement('link');
+        hoja.id = 'cuidate-theme';
+        hoja.rel = 'stylesheet';
+        hoja.href = ruta('theme.css');
+        doc.head.appendChild(hoja);
+
+        doc.title = 'Visor cui.date';
+
+        // Los íconos de OHIF salen y entran los de la marca.
+        doc
+          .querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]')
+          .forEach(nodo => nodo.remove());
+        [
+          { rel: 'icon', type: 'image/png', href: ruta('favicon-32.png') },
+          { rel: 'apple-touch-icon', type: 'image/png', href: ruta('favicon-180.png') },
+        ].forEach(atributos => {
+          doc.head.appendChild(Object.assign(doc.createElement('link'), atributos));
+        });
+      }
+    } catch (error) {
+      console.warn('[toth] marca cui.date no aplicada:', error);
+    }
+
+    return {
+      whiteLabeling: {
+        // El logo y, a su lado, el crédito a OHIF, que es la base del visor. No
+        // es un enlace: el encabezado ya envuelve el logo en el botón de volver.
+        createLogoComponentFn: React =>
+          React.createElement(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: '10px' } },
+            React.createElement('img', {
+              src: ruta('logo-white.png'),
+              alt: 'cui.date',
+              style: { height: '28px' },
+              // Sin el archivo, el encabezado dice el nombre en vez de mostrar
+              // un ícono roto.
+              onError: event => {
+                const texto = window.document.createElement('span');
+                texto.textContent = 'cui.date';
+                texto.style.cssText = 'color:#fff;font:700 18px/1 Inter,system-ui,sans-serif';
+                event.currentTarget.replaceWith(texto);
+              },
+            }),
+            React.createElement(
+              'span',
+              {
+                // La hoja del tema la esconde en ventanas angostas (theme.css).
+                className: 'cuidate-powered',
+                style: {
+                  color: '#d5bcee',
+                  fontSize: '11px',
+                  lineHeight: 1,
+                  whiteSpace: 'nowrap',
+                  paddingLeft: '10px',
+                  borderLeft: '1px solid rgba(255, 255, 255, 0.28)',
+                },
+              },
+              'Powered by OHIF'
+            )
+          ),
+      },
+    };
+  }
+
   /** @returns {AppTypes.Config} */
   function baseConfig() {
     return {
@@ -572,6 +654,10 @@
         // el servidor del visor; sin ellas el botón avisa que no está
         // configurada.
         '@ohif/extension-toth-ia',
+        // Los íconos del visor, cambiados por un juego moderno al arrancar,
+        // sin tocar el núcleo de OHIF. Sacar esta línea los devuelve a los de
+        // OHIF; no hace falta tocar nada más.
+        '@ohif/extension-toth-iconos',
       ],
       modes: [],
       customizationService: {
@@ -685,6 +771,7 @@
   }
 
   window.config = async function () {
+    const marca = installCuidateBrand();
     let detected = null;
 
     try {
@@ -721,6 +808,7 @@
     };
 
     return Object.assign(baseConfig(), {
+      whiteLabeling: marca.whiteLabeling,
       multimonitor: [
         detected
           ? {

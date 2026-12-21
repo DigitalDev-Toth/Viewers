@@ -654,6 +654,10 @@
         // el servidor del visor; sin ellas el botón avisa que no está
         // configurada.
         '@ohif/extension-toth-ia',
+        // Los íconos del visor, cambiados por un juego moderno al arrancar,
+        // sin tocar el núcleo de OHIF. Sacar esta línea los devuelve a los de
+        // OHIF; no hace falta tocar nada más.
+        '@ohif/extension-toth-iconos',
       ],
       modes: [],
       customizationService: {

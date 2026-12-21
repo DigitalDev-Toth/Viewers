@@ -891,6 +891,18 @@ importers:
         specifier: workspace:*
         version: link:../../platform/ui-next
 
+  extensions/toth-iconos:
+    dependencies:
+      '@ohif/ui-next':
+        specifier: workspace:*
+        version: link:../../platform/ui-next
+      lucide-react:
+        specifier: 1.91.0
+        version: 1.91.0(@types/react@18.3.23)(react@18.3.1)
+      react:
+        specifier: 18.3.1
+        version: 18.3.1
+
   extensions/toth-overlay:
     dependencies:
       '@cornerstonejs/core':
@@ -10006,6 +10018,15 @@ packages:
     resolution: {integrity: sha512-KcdeVPqmhRldldAAgptb8FjIunM2x2Zy26ZBh1RsEUcdLIvsEmbcw7KpzFYUy5BbpGeWhPu9Z9J5YXfStiXwhg==}
     peerDependencies:
       react: ^16.5.1 || ^17.0.0 || ^18.0.0
+
+  lucide-react@1.91.0:
+    resolution: {integrity: sha512-v8ouIvdloBZ/EMVvyCNvQ9wipkMRlo0XKEotm8cQdquuZOwfhUdh8WFSdCJpejPrFGC6Pjv2PbFajRVH8oZ7Ug==}
+    peerDependencies:
+      '@types/react': '*'
+      react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
 
   lz-string@1.5.0:
     resolution: {integrity: sha512-h5bgJWpxJNswbU7qCrV0tIKQCaS3blPDrqKWx+QxzuzL1zGUzij9XCWLrSLsJPu5t+eWA/ycetzYAO5IOMcWAQ==}
@@ -24757,6 +24778,12 @@ snapshots:
   lucide-react@0.379.0(react@18.3.1):
     dependencies:
       react: 18.3.1
+
+  lucide-react@1.91.0(@types/react@18.3.23)(react@18.3.1):
+    dependencies:
+      react: 18.3.1
+    optionalDependencies:
+      '@types/react': 18.3.23
 
   lz-string@1.5.0: {}
 

@@ -1,0 +1,27 @@
+{
+  "name": "@ohif/extension-toth-iconos",
+  "version": "3.14.0-beta.12",
+  "description": "Los íconos del visor, cambiados por un juego moderno sin tocar el núcleo de OHIF",
+  "author": "Toth",
+  "license": "MIT",
+  "main": "src/index.tsx",
+  "module": "src/index.tsx",
+  "engines": {
+    "node": ">=24"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "@ohif/ui-next": "workspace:*",
+    "react": "18.3.1"
+  },
+  "scripts": {
+    "test:unit": "jest --watchAll",
+    "test:unit:ci": "jest --ci --runInBand --collectCoverage --passWithNoTests"
+  },
+  "dependencies": {
+    "lucide-react": "1.91.0"
+  }
+}

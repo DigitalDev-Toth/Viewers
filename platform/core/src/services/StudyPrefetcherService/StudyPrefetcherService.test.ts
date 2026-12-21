@@ -9,6 +9,7 @@ function setup({
   retryDelays = [1000, 5000],
   activeImageIds = ['a1'],
   nextImageIds = ['n1', 'n2'],
+  maxNumPrefetchRequests = 10,
 } = {}) {
   const handlers = {};
   const subscribe = (event, handler) => {
@@ -45,7 +46,7 @@ function setup({
     configuration: {
       enabled: true,
       displaySetsCount: Infinity,
-      maxNumPrefetchRequests: 10,
+      maxNumPrefetchRequests,
       order: 'closest',
       retryDelays,
     },
@@ -56,9 +57,10 @@ function setup({
   const imageEvents: { loaded?: (evt) => void; failed?: (evt) => void } = {};
 
   service.cache = { isImageCached: imageId => cached.has(imageId) };
+  const poolFilters: Array<(requestDetails) => boolean> = [];
   service.imageLoadPoolManager = {
     addRequest: requestFn => requestFn(),
-    clearRequestStack: () => {},
+    filterRequests: filterFunction => poolFilters.push(filterFunction),
   };
   service.imageLoader = {
     loadAndCacheImage: imageId =>
@@ -98,7 +100,7 @@ function setup({
       ? (cached.add(imageId), imageEvents.loaded({ detail: { image: { imageId } } }))
       : imageEvents.failed({ detail: { imageId } });
 
-  return { service, attempts, progress, viewportLoads };
+  return { service, attempts, progress, viewportLoads, handlers, poolFilters };
 }
 
 const settle = () => new Promise(resolve => jest.requireActual('timers').setImmediate(resolve));
@@ -201,5 +203,35 @@ describe('StudyPrefetcherService retries', () => {
     expect(progress.next.numFailedImages).toBe(1);
     jest.advanceTimersByTime(60000);
     expect(attempts.n1).toHaveLength(1);
+  });
+});
+
+describe('StudyPrefetcherService sharing the Prefetch lane', () => {
+  it('frees the slot of a request someone else dropped from the pool', async () => {
+    const { attempts, viewportLoads } = setup({ maxNumPrefetchRequests: 1 });
+    viewportLoads('a1');
+    expect(attempts.n1).toHaveLength(1);
+    expect(attempts.n2).toBeUndefined();
+
+    // A viewport's stack prefetch drops our queued n1 and loads it itself:
+    // our request never settles.
+    viewportLoads('n1');
+
+    expect(attempts.n2).toHaveLength(1);
+  });
+
+  it('on restart drops only its own requests from the pool', () => {
+    const { handlers, poolFilters, viewportLoads } = setup();
+    viewportLoads('a1');
+
+    handlers['displaySetsChanged']();
+
+    expect(poolFilters).toHaveLength(1);
+    const [keep] = poolFilters;
+    expect(keep({ additionalDetails: { imageId: 'n1', studyPrefetcher: true } })).toBe(false);
+    // The viewport's stack prefetch, a volume, the next study's prefetch
+    expect(keep({ additionalDetails: { imageId: 'a1' } })).toBe(true);
+    expect(keep({ additionalDetails: { volumeId: 'v' } })).toBe(true);
+    expect(keep({ additionalDetails: { prefetchStudyImageId: 'x' } })).toBe(true);
   });
 });

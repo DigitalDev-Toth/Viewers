@@ -79,6 +79,13 @@ type ImageRequest = {
 
 type PubSubServiceSubscription = { unsubscribe: () => any };
 
+/**
+ * Marks this service's requests in the pool. The Prefetch lane is shared (the
+ * viewport's stack prefetch, volumes, the external prefetch of the next
+ * studies), so on stop only these are dropped.
+ */
+const POOL_TAG = 'studyPrefetcher';
+
 interface ICache {
   isImageCached(imageId: string): boolean;
 }
@@ -90,7 +97,7 @@ interface IImageLoadPoolManager {
     additionalDetails: Record<string, unknown>,
     priority?: number
   );
-  clearRequestStack(type: string): void;
+  filterRequests(filterFunction: (requestDetails: any) => boolean): void;
 }
 
 interface IImageLoader {
@@ -209,20 +216,27 @@ class StudyPrefetcherService extends PubSubService {
     const fnImageLoadedEventListener = evt => {
       const { image } = evt.detail;
       const { imageId } = image;
+      const wasInflight = this._releaseInflightRequest(imageId);
 
       this._moveImageIdToLoadedSet(imageId);
-      fnOnImageLoadCompleted(imageId);
+
+      if (wasInflight) {
+        this._sendNextRequests();
+      } else {
+        fnOnImageLoadCompleted(imageId);
+      }
     };
 
+    // The events, and not only the request's own handlers, settle an inflight
+    // request: someone else may drop it from the pool before it runs (the
+    // stack prefetch of a viewport removes every queued request for the
+    // images of its stack and loads them itself). Its handlers would then
+    // never run and the request would hold its inflight slot forever; with
+    // `maxNumPrefetchRequests` of those the prefetch stops for good.
     const fnImageLoadFailedEventListener = evt => {
       const { imageId } = evt.detail;
 
-      // A prefetch request is handled, and retried, by its own rejection
-      // handler, which runs right after this event.
-      if (this._inflightRequests.has(imageId)) {
-        return;
-      }
-
+      this._releaseInflightRequest(imageId);
       this._handleImageLoadFailure(imageId);
       this._sendNextRequests();
     };
@@ -591,6 +605,23 @@ class StudyPrefetcherService extends PubSubService {
     }
   }
 
+  /**
+   * Takes an image out of the inflight requests, marking it aborted so its
+   * own handlers, if they still run, do not count it again.
+   */
+  private _releaseInflightRequest(imageId: string): boolean {
+    const imageRequest = this._inflightRequests.get(imageId);
+
+    if (!imageRequest) {
+      return false;
+    }
+
+    imageRequest.aborted = true;
+    this._inflightRequests.delete(imageId);
+
+    return true;
+  }
+
   private _onImagePrefetchSuccess(imageRequest: ImageRequest) {
     if (imageRequest.aborted) {
       return;
@@ -667,7 +698,7 @@ class StudyPrefetcherService extends PubSubService {
             error => this._onImagePrefetchFailed(imageRequest, error)
           ),
         this.requestType,
-        { imageId }
+        { imageId, [POOL_TAG]: true }
       );
 
       inflightRequests.set(imageId, imageRequest);
@@ -828,7 +859,14 @@ class StudyPrefetcherService extends PubSubService {
     this._displaySetLoadingStates.clear();
     this._imageIdsToDisplaySetsMap.clear();
     this._inflightRequests.clear();
-    this.imageLoadPoolManager.clearRequestStack(this.requestType);
+    // Not `clearRequestStack`: that also wiped what others had queued in the
+    // Prefetch lane, and they do not queue it again. The viewport's stack
+    // prefetch then never finished the active series, and as this service
+    // waits for it (`_areActiveDisplaySetsLoaded`) nothing else of the study
+    // was downloaded; the external prefetch of the next study stalled too.
+    this.imageLoadPoolManager.filterRequests(
+      requestDetails => !requestDetails.additionalDetails?.[POOL_TAG]
+    );
 
     this._broadcastEvent(this.EVENTS.SERVICE_STOPPED, {});
   }

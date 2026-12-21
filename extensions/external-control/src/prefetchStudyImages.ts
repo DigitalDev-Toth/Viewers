@@ -84,7 +84,10 @@ export function prefetchStudy(StudyInstanceUID: string, imageIds: string[]): Pre
         }
       },
       Enums.RequestType.Prefetch,
-      { imageId },
+      // Not under `imageId`: the viewport's stack prefetch drops every queued
+      // request with the `imageId` of an image in its stack, and a dropped
+      // request never runs, so the job would never reach its total.
+      { prefetchStudyImageId: imageId },
       PRIORITY
     );
   }

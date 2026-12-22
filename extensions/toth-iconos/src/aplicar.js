@@ -55,3 +55,23 @@ export function aplicarIconos(Icons, reemplazos, irregulares = {}) {
 
   return escritas;
 }
+
+/**
+ * Pone en `Icons` los íconos que OHIF no trae y que otra extensión pide por
+ * nombre (`tool-angle-ia`, el de «Medir IA»). A diferencia de `aplicarIconos`,
+ * escribe aunque la clave no exista; y si ya existe, la pisa sin avisar: es lo
+ * que deja toth-ia, si se registra antes, para que el botón nunca quede en
+ * «Missing Icon» cuando esta extensión no está.
+ *
+ * Una sola clave por ícono: nadie los pide por el alias Pascal.
+ *
+ * @param {Record<string, unknown>} Icons el registro de ui-next
+ * @param {Record<string, unknown>} nuevos nombre kebab → componente
+ * @returns {string[]} las claves que escribió, en el orden en que las escribió
+ */
+export function agregarIconos(Icons, nuevos) {
+  return Object.keys(nuevos).map(nombre => {
+    Icons[nombre] = nuevos[nombre];
+    return nombre;
+  });
+}

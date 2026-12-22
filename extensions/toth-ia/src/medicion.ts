@@ -17,7 +17,7 @@ type Instancia = {
   PhotometricInterpretation?: string;
   PixelSpacing?: number[] | string;
 };
-export type Ruta = 'caderas' | 'pierna' | 'columna' | 'edadosea';
+export type Ruta = 'caderas' | 'pierna' | 'columna' | 'edadosea' | 'cartilago';
 
 /** El tamaño del píxel (mm, filas) del DICOM, venga como lista o como texto `a\b`. */
 export function mmPorPixel(instancia: Instancia | undefined): number | null {

@@ -21,6 +21,8 @@
  *                  una mamografía (ia-mama.mjs)
  *   /api/ia/edadosea, /api/ia/edadosea/correccion → la edad ósea en una RX de
  *                  carpo y mano (ia-edadosea.mjs)
+ *   /api/ia/cartilago → la máscara de cartílago de rodilla que dibuja el
+ *                  radiólogo, hacia el servicio que la guarda (ia-cartilago.mjs)
  *   /api/*       → relay (con el token), sólo con cookie válida y sólo con
  *                  los parámetros que la ruta conoce (api-gate.mjs); con un
  *                  enlace para compartir, además, sólo imágenes de su estudio
@@ -53,6 +55,8 @@
  *   IA_MAMA_TOKEN        su Bearer
  *   IA_EDADOSEA_URL      ídem para /api/ia/edadosea (ver ia-edadosea.mjs)
  *   IA_EDADOSEA_TOKEN    su Bearer
+ *   IA_CARTILAGO_URL     ídem para /api/ia/cartilago (ver ia-cartilago.mjs)
+ *   IA_CARTILAGO_TOKEN   su Bearer
  */
 
 import http from 'node:http';
@@ -87,6 +91,14 @@ import {
   parseCorreccionColumna,
   parsePedidoColumna,
 } from './ia-columna.mjs';
+import {
+  MASCARA_MAX_BYTES,
+  autorizaAnotar,
+  configIaCartilago,
+  parseCuerpoCartilago,
+  parsePedidoCartilago,
+  pedirCartilago,
+} from './ia-cartilago.mjs';
 import { configIaDxa, informarDxa, parsePedidoDxa } from './ia-dxa.mjs';
 import {
   configIaEdadOsea,
@@ -455,6 +467,33 @@ async function corregirIaColumna(req, res, params) {
   enviarJson(res, await guardarCorreccion(pedido, correccion, configIaColumna()));
 }
 
+async function anotarIaCartilago(req, res, params, claims) {
+  if (req.method !== 'POST') {
+    denied(res, 405, 'sólo POST');
+    return;
+  }
+  if (!autorizaAnotar(claims)) {
+    denied(res, 403, 'la anotación necesita la sesión del puesto de diagnóstico');
+    return;
+  }
+  const { pedido, status, message } = parsePedidoCartilago(params);
+  if (!pedido) {
+    denied(res, status, message);
+    return;
+  }
+  const texto = await leerCuerpo(req, MASCARA_MAX_BYTES).catch(() => null);
+  if (texto === null) {
+    denied(res, 413, 'máscara demasiado grande');
+    return;
+  }
+  const cuerpo = parseCuerpoCartilago(pedido, texto);
+  if (!cuerpo.cuerpo) {
+    denied(res, cuerpo.status, cuerpo.message);
+    return;
+  }
+  enviarJson(res, await pedirCartilago(pedido, cuerpo.cuerpo, configIaCartilago()));
+}
+
 function serveStatic(res, pathname) {
   // Un `%` mal formado (GET /%) hace lanzar a decodeURIComponent.
   let decoded;
@@ -564,6 +603,9 @@ async function handle(req, res) {
     }
     if (apiPath === '/ia/edadosea/correccion') {
       return corregirIaEdadOsea(req, res, new URLSearchParams(search));
+    }
+    if (apiPath === '/ia/cartilago') {
+      return anotarIaCartilago(req, res, new URLSearchParams(search), claims);
     }
 
     proxyToRelay(req, res, apiPath, params, claims);

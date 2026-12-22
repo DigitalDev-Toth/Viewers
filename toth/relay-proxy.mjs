@@ -53,6 +53,10 @@
  * Y en una RX de carpo y mano (/ia/edadosea, ver ia-edadosea.mjs):
  *
  *   IA_EDADOSEA_URL=http://127.0.0.1:8092/ia/edadosea (ídem)
+ *
+ * Y la anotación de cartílago de rodilla (/ia/cartilago, ver ia-cartilago.mjs):
+ *
+ *   IA_CARTILAGO_URL=http://127.0.0.1:8121/ia/cartilago (ídem)
  */
 
 import crypto from 'node:crypto';
@@ -75,6 +79,13 @@ import {
   parseCorreccionColumna,
   parsePedidoColumna,
 } from './ia-columna.mjs';
+import {
+  MASCARA_MAX_BYTES,
+  configIaCartilago,
+  parseCuerpoCartilago,
+  parsePedidoCartilago,
+  pedirCartilago,
+} from './ia-cartilago.mjs';
 import { configIaDxa, informarDxa, parsePedidoDxa } from './ia-dxa.mjs';
 import {
   configIaEdadOsea,
@@ -141,6 +152,7 @@ const ALLOWED = [
   /^\/ia\/mama$/,
   /^\/ia\/edadosea$/,
   /^\/ia\/edadosea\/correccion$/,
+  /^\/ia\/cartilago$/,
 ];
 
 if (!TOKEN && RELAY.protocol === 'https:') {
@@ -295,6 +307,37 @@ const server = http.createServer((req, res) => {
           return;
         }
         guardarCorreccion(pedido, correccion, configIaEdadOsea()).then(r =>
+          enviarJson(res, r, cors)
+        );
+      });
+    return;
+  }
+
+  if (pathname === '/ia/cartilago') {
+    // En desarrollo no hay cookie ni compuerta: el proxy sólo corre en el equipo de quien prueba.
+    const cors = { 'Access-Control-Allow-Origin': ORIGIN };
+    const { pedido, status, message } = parsePedidoCartilago(params);
+    if (!pedido || req.method !== 'POST') {
+      const motivo = pedido ? 'sólo POST' : message;
+      enviarJson(res, { status: pedido ? 405 : status, body: { ok: false, motivo } }, cors);
+      return;
+    }
+    leerCuerpo(req, MASCARA_MAX_BYTES)
+      .catch(() => null)
+      .then(texto => {
+        const leido =
+          texto === null
+            ? { status: 413, message: 'máscara demasiado grande' }
+            : parseCuerpoCartilago(pedido, texto);
+        if (!leido.cuerpo) {
+          enviarJson(
+            res,
+            { status: leido.status, body: { ok: false, motivo: leido.message } },
+            cors
+          );
+          return;
+        }
+        pedirCartilago(pedido, leido.cuerpo, configIaCartilago()).then(r =>
           enviarJson(res, r, cors)
         );
       });

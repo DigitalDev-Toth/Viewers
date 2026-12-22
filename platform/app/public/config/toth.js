@@ -635,6 +635,57 @@
     };
   }
 
+  // ─── Anotación de cartílago (toth-ia) ──────────────────────────────────
+  //
+  // Dibujar una máscara (pincel, borrador, tijeras, umbral) es trabajo de un
+  // radiólogo que está anotando casos para entrenar, no de quien informa. Por
+  // eso la edición de segmentaciones de OHIF queda apagada para todos salvo en
+  // el navegador donde se dejó un código de anotador:
+  //
+  //   localStorage.setItem('toth.anotador', '<código>')   (/anotador.html lo hace)
+  //
+  // El código viaja con cada máscara que se guarda y el servicio sólo acepta
+  // los que conoce; acá no es una barrera, sólo decide qué se muestra. Lo que
+  // se enciende es el paquete que trae OHIF para sus modos basic y viewer
+  // (`customizations/segmentation/segmentationEditing.jsonc`), puesto desde la
+  // configuración porque este visor no carga personalizaciones por URL.
+  function codigoAnotador() {
+    try {
+      const codigo = window.localStorage.getItem('toth.anotador') ?? '';
+      return /^[a-z0-9][a-z0-9-]{1,23}$/.test(codigo) ? codigo : '';
+    } catch {
+      return '';
+    }
+  }
+
+  const EDICION_DE_SEGMENTACIONES = {
+    toolbarButtons: { $push: [{ $reference: 'cornerstone.segmentationToolbarButtons' }] },
+    toolbarSections: { $push: [{ $reference: 'cornerstone.segmentationToolbarSections' }] },
+    toolGroupAdditions: {
+      default: { $push: [{ $reference: 'cornerstone.segmentationTools' }] },
+      mpr: { $push: [{ $reference: 'cornerstone.segmentationTools' }] },
+    },
+    'panelSegmentation.disableEditing': { $set: false },
+    rightPanels: {
+      $set: [
+        '@ohif/extension-cornerstone.panelModule.panelSegmentationWithToolsLabelMap',
+        '@ohif/extension-measurement-tracking.panelModule.trackedMeasurements',
+      ],
+    },
+  };
+
+  // El cartílago que se dibuja, sin soltar el ratón: Alt + 1 a 4 (1 a 4 solos
+  // son ventanas de TC). Fuera de una anotación abierta no hacen nada.
+  const ATAJOS_DE_ANOTADOR = ['rotuliano', 'femoral', 'tibial medial', 'tibial lateral'].map(
+    (nombre, k) => ({
+      commandName: 'elegirCartilago',
+      commandOptions: { indice: k + 1 },
+      label: `Dibujar cartílago ${nombre}`,
+      keys: [`alt+${k + 1}`],
+      isEditable: true,
+    })
+  );
+
   /** @returns {AppTypes.Config} */
   function baseConfig() {
     return {
@@ -666,8 +717,11 @@
             // El RIS le va empujando al visor los estudios que vienen: el panel
             // muestra arriba el paciente en pantalla y abajo, aparte, la cola.
             'studyBrowser.groupByPatient': { $set: true },
-            'ohif.hotkeyBindings': { $set: ATAJOS },
+            'ohif.hotkeyBindings': {
+              $set: codigoAnotador() ? [...ATAJOS, ...ATAJOS_DE_ANOTADOR] : ATAJOS,
+            },
           },
+          ...(codigoAnotador() && { viewer: EDICION_DE_SEGMENTACIONES }),
         },
       },
       showStudyList: false,

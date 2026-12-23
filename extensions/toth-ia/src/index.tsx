@@ -11,7 +11,9 @@
  * carpo y mano que se reconozca como tal, la edad ósea estimada
  * (`medirEdadOsea`): un pre-informe, no un diagnóstico. En una resonancia, la
  * volumetría cerebral de la T1 3D, calculada en el navegador (`medirVolumetria`):
- * también un pre-informe.
+ * también un pre-informe. Y, sólo en el navegador de un anotador, en la sagital
+ * DP con supresión grasa de una rodilla abre la anotación de cartílago
+ * (`anotarCartilago`): ahí no mide nada, deja dibujar la máscara y guardarla.
  *
  * Extensión aparte de las otras toth-* porque depende de un servicio externo
  * (el modelo en el Supermicro) y se puede apagar sacándola de la config sin
@@ -21,6 +23,12 @@
 import { metaData } from '@cornerstonejs/core';
 import { ToolbarService } from '@ohif/core';
 
+import {
+  anotarCartilago,
+  elegirCartilago,
+  esCartilagoActivo,
+  pistaCartilago,
+} from './anotarCartilago';
 import { escucharCorrecciones } from './correcciones';
 import { esDensitometria, type InstanciaDxa } from './dxa';
 import { escucharHilgenreiner } from './hilgenreiner';
@@ -56,7 +64,7 @@ const medirButton = {
  * una resonancia; columna o pierna si la imagen es una placa alta; la edad ósea si es una CR o DX que se reconoce como
  * carpo y mano (`esEdadOsea`); si no, caderas.
  */
-function medirIA({ servicesManager }) {
+function medirIA({ servicesManager, commandsManager }) {
   const { viewportGridService, cornerstoneViewportService } = servicesManager.services;
   // Si mirar el estudio fallara por lo que sea, las mediciones de siempre no pueden depender de eso.
   let instancias: InstanciaDxa[] = [];
@@ -85,6 +93,32 @@ function medirIA({ servicesManager }) {
     resonancia = false;
   }
   if (resonancia) {
+    // En el navegador de un anotador, la sagital DP con supresión grasa de una rodilla es para dibujar cartílago.
+    let cartilago = false;
+    try {
+      cartilago = esCartilagoActivo({ servicesManager });
+    } catch {
+      cartilago = false;
+    }
+    if (cartilago) {
+      return anotarCartilago({ servicesManager, commandsManager });
+    }
+    // Al anotador que apretó el botón en otra serie de la rodilla se le dice cuál es la que sirve.
+    let pista = '';
+    try {
+      pista = pistaCartilago({ servicesManager });
+    } catch {
+      pista = '';
+    }
+    if (pista) {
+      servicesManager.services.uiNotificationService.show({
+        title: 'Cartílago',
+        message: pista,
+        type: 'warning',
+        duration: 8000,
+      });
+      return;
+    }
     return medirVolumetria({ servicesManager });
   }
   const viewport = cornerstoneViewportService.getCornerstoneViewport(
@@ -125,10 +159,17 @@ const tothIaExtension = {
     escucharVertebras();
   },
 
-  getCommandsModule: ({ servicesManager }) => ({
+  getCommandsModule: ({ servicesManager, commandsManager }) => ({
     definitions: {
       medirIA: {
-        commandFn: () => medirIA({ servicesManager }),
+        commandFn: () => medirIA({ servicesManager, commandsManager }),
+      },
+      anotarCartilago: {
+        commandFn: () => anotarCartilago({ servicesManager, commandsManager }),
+      },
+      elegirCartilago: {
+        commandFn: ({ indice }: { indice: number }) =>
+          elegirCartilago({ servicesManager }, Number(indice)),
       },
       medirIndiceAcetabular: {
         commandFn: () => medirIndiceAcetabular({ servicesManager }),

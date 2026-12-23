@@ -44,7 +44,7 @@ WORKDIR /app
 COPY --from=builder /usr/src/app/platform/app/dist ./dist
 # server.mjs importa link-token.mjs, api-gate.mjs, instancias.mjs, ia-caderas.mjs, ia-pierna.mjs, ia-columna.mjs, ia-dxa.mjs, ia-mama.mjs e ia-edadosea.mjs:
 # olvidar uno deja el contenedor muriendo al arrancar con ERR_MODULE_NOT_FOUND.
-COPY toth/server.mjs toth/link-token.mjs toth/api-gate.mjs toth/instancias.mjs toth/ia-caderas.mjs toth/ia-pierna.mjs toth/ia-columna.mjs toth/ia-dxa.mjs toth/ia-mama.mjs toth/ia-edadosea.mjs ./
+COPY toth/server.mjs toth/link-token.mjs toth/api-gate.mjs toth/instancias.mjs toth/ia-caderas.mjs toth/ia-pierna.mjs toth/ia-columna.mjs toth/ia-dxa.mjs toth/ia-mama.mjs toth/ia-edadosea.mjs toth/ia-cartilago.mjs ./
 
 ENV NODE_ENV=production
 ENV DIST_DIR=/app/dist

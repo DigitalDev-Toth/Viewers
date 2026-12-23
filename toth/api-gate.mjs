@@ -27,6 +27,9 @@
 // compartir (un solo estudio) no pasa; con el de sesión, sí. /ia/edadosea
 // (ia-edadosea.mjs) pide además el manifiesto de ese mismo estudio, para el
 // sexo y la edad: se acota igual, y su corrección lleva la query de la medición.
+// /ia/cartilago (ia-cartilago.mjs) no baja imágenes: lleva al servicio la
+// máscara que dibujó el radiólogo, con la query de la serie. Sólo con el token
+// de sesión; eso lo decide su handler (`autorizaAnotar`).
 //
 // Las que van al relay tal cual declaran además `relayParams`: los únicos
 // parámetros que se le reenvían (paramsForRelay). dicom-index aceptaba
@@ -60,6 +63,7 @@ export const API_ROUTES = [
   { re: /^\/ia\/mama$/, studyFrom: 'query', otrosEstudios: ['previaUID'] },
   { re: /^\/ia\/edadosea$/, studyFrom: 'query' },
   { re: /^\/ia\/edadosea\/correccion$/, studyFrom: 'query' },
+  { re: /^\/ia\/cartilago$/, studyFrom: 'query' },
 ];
 
 export function matchApiRoute(apiPath) {

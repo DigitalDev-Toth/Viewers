@@ -14,9 +14,10 @@
 
 import { Icons } from '@ohif/ui-next';
 
-import { aplicarIconos } from './aplicar.js';
+import { agregarIconos, aplicarIconos } from './aplicar.js';
 import { id } from './id.js';
 import { IRREGULARES } from './mapa.js';
+import { NUEVOS } from './nuevos';
 import { REEMPLAZOS } from './reemplazos';
 
 export default {
@@ -24,5 +25,7 @@ export default {
 
   preRegistration() {
     aplicarIconos(Icons, REEMPLAZOS, IRREGULARES);
+    // Los nombres que OHIF no trae y otra extensión pide (el de «Medir IA»).
+    agregarIconos(Icons, NUEVOS);
   },
 };

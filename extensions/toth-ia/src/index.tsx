@@ -22,6 +22,7 @@
 
 import { metaData } from '@cornerstonejs/core';
 import { ToolbarService } from '@ohif/core';
+import { Icons } from '@ohif/ui-next';
 
 import {
   anotarCartilago,
@@ -32,6 +33,7 @@ import {
 import { escucharCorrecciones } from './correcciones';
 import { esDensitometria, type InstanciaDxa } from './dxa';
 import { escucharHilgenreiner } from './hilgenreiner';
+import { ICONO_MEDIR_IA, asegurarIconoMedirIA } from './iconoMedirIA';
 import { id } from './id.js';
 import { informarDxa, instanciasDelEstudioActivo } from './informarDxa';
 import { medirAlta } from './medirColumna';
@@ -49,7 +51,8 @@ const medirButton = {
   id: BUTTON_ID,
   uiType: 'ohif.toolButton',
   props: {
-    icon: 'tool-angle',
+    // El ángulo con las letras «AI» (lo dibuja toth-iconos; sin ella, el ángulo de siempre).
+    icon: ICONO_MEDIR_IA,
     label: 'Medir IA',
     tooltip:
       'Medir con IA: índice acetabular en una RX de pelvis, eje, mLDFA y MPTA en una telerradiografía de EEII, Cobb en una columna completa, el borrador del informe en una densitometría, densidad y hallazgos en una mamografía, el pre-informe de edad ósea en una RX de carpo y mano, o la volumetría cerebral en la T1 3D de una resonancia (Mayús + M)',
@@ -154,6 +157,7 @@ const tothIaExtension = {
   id,
 
   preRegistration: () => {
+    asegurarIconoMedirIA(Icons);
     escucharCorrecciones();
     escucharHilgenreiner();
     escucharVertebras();

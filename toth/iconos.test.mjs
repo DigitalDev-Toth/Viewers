@@ -30,7 +30,11 @@ const LUCIDE_DECLARADA = JSON.parse(
   fs.readFileSync(new URL('../extensions/toth-iconos/package.json', import.meta.url), 'utf8')
 ).dependencies['lucide-react'];
 
-import { aliasPascal, aplicarIconos } from '../extensions/toth-iconos/src/aplicar.js';
+import {
+  agregarIconos,
+  aliasPascal,
+  aplicarIconos,
+} from '../extensions/toth-iconos/src/aplicar.js';
 import { MAPA, IRREGULARES } from '../extensions/toth-iconos/src/mapa.js';
 
 test('aliasPascal convierte kebab-case en PascalCase', () => {
@@ -117,6 +121,72 @@ test('aplicarIconos no llama a console.warn', () => {
   }
 
   assert.equal(llamadas, 0);
+});
+
+// ---------------------------------------------------------------------------
+// Los íconos nuevos: nombres que OHIF no trae y que otra extensión pide.
+// ---------------------------------------------------------------------------
+
+test('agregarIconos crea la clave que el registro no tiene', () => {
+  const nuevo = () => 'nuevo';
+  const Icons = { close: () => 'viejo' };
+
+  const escritas = agregarIconos(Icons, { 'tool-angle-ia': nuevo });
+
+  assert.equal(Icons['tool-angle-ia'], nuevo);
+  assert.deepEqual(escritas, ['tool-angle-ia']);
+});
+
+test('agregarIconos pisa la clave que otra extensión dejó puesta, sin avisar', () => {
+  // toth-ia, si se registra antes, deja el nombre apuntando al ángulo de siempre.
+  const provisorio = () => 'provisorio';
+  const nuevo = () => 'nuevo';
+  const Icons = { 'tool-angle-ia': provisorio };
+
+  const original = console.warn;
+  let avisos = 0;
+  console.warn = () => {
+    avisos += 1;
+  };
+  try {
+    agregarIconos(Icons, { 'tool-angle-ia': nuevo });
+  } finally {
+    console.warn = original;
+  }
+
+  assert.equal(Icons['tool-angle-ia'], nuevo);
+  assert.equal(avisos, 0);
+});
+
+test('agregarIconos no toca las demás claves ni crea el alias Pascal', () => {
+  const otro = () => 'otro';
+  const Icons = { 'tool-angle': otro, ToolAngle: otro };
+
+  agregarIconos(Icons, { 'tool-angle-ia': () => 'nuevo' });
+
+  assert.equal(Icons['tool-angle'], otro);
+  assert.equal(Icons.ToolAngle, otro);
+  assert.equal('ToolAngleIa' in Icons, false);
+});
+
+test('el nombre del ícono de «Medir IA» es el mismo en toth-ia y en toth-iconos', () => {
+  // Una extensión lo pide y la otra lo dibuja: si cambia en una sola, el botón
+  // quedaría con «Missing Icon». Se leen como texto: son TS y no se importan acá.
+  const NOMBRE = "'tool-angle-ia'";
+  const leer = ruta => fs.readFileSync(new URL(ruta, import.meta.url), 'utf8');
+
+  assert.ok(
+    leer('../extensions/toth-ia/src/iconoMedirIA.ts').includes(`ICONO_MEDIR_IA = ${NOMBRE}`),
+    'toth-ia no declara ICONO_MEDIR_IA con ese nombre'
+  );
+  assert.ok(
+    leer('../extensions/toth-iconos/src/nuevos.ts').includes(NOMBRE),
+    'toth-iconos no dibuja ese nombre en NUEVOS'
+  );
+  assert.ok(
+    leer('../extensions/toth-ia/src/index.tsx').includes('icon: ICONO_MEDIR_IA'),
+    'el botón «Medir IA» no usa ICONO_MEDIR_IA'
+  );
 });
 
 // ---------------------------------------------------------------------------

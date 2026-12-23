@@ -658,9 +658,20 @@
     }
   }
 
+  // De la caja de herramientas de OHIF quedan fuera las que segmentan con un
+  // modelo genérico: «Labelmap Assist» y «Marker Guided Labelmap» (SAM, que en
+  // el cartílago, una banda de 2–3 mm, se come el hueso y el líquido vecinos) y
+  // «Click to Segment» (sólo PET, en RM siempre gris). Las secciones se mezclan
+  // en orden y la última gana, así que basta repetir la lista sin ellas.
+  const HERRAMIENTAS_DE_ANOTADOR = {
+    LabelMapTools: ['BrushTools', 'Shapes', 'LabelMapEditWithContour'],
+  };
+
   const EDICION_DE_SEGMENTACIONES = {
     toolbarButtons: { $push: [{ $reference: 'cornerstone.segmentationToolbarButtons' }] },
-    toolbarSections: { $push: [{ $reference: 'cornerstone.segmentationToolbarSections' }] },
+    toolbarSections: {
+      $push: [{ $reference: 'cornerstone.segmentationToolbarSections' }, HERRAMIENTAS_DE_ANOTADOR],
+    },
     toolGroupAdditions: {
       default: { $push: [{ $reference: 'cornerstone.segmentationTools' }] },
       mpr: { $push: [{ $reference: 'cornerstone.segmentationTools' }] },
